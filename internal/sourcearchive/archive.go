@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const maxArchivePathBytes = 4096
@@ -161,6 +162,7 @@ func extractVerifiedTarGz(archiveFile *os.File, staging string, limits Limits) e
 	bounded := &io.LimitedReader{R: compressed, N: maxExpandedStream + 1}
 	reader := tar.NewReader(bounded)
 	seen := make(map[string]byte)
+	seenFolded := make(map[string]string)
 	descendants := make(map[string]int)
 	links := make([]deferredLink, 0)
 	directories := make(map[string]os.FileMode)
@@ -196,9 +198,14 @@ func extractVerifiedTarGz(archiveFile *os.File, staging string, limits Limits) e
 		if _, duplicate := seen[name]; duplicate {
 			return fmt.Errorf("duplicate source archive path %q", name)
 		}
-		if hasSymlinkAncestor(name, seen) {
+		foldedName := foldArchivePath(name)
+		if previous, alias := seenFolded[foldedName]; alias && previous != name {
+			return fmt.Errorf("source archive paths %q and %q are case-insensitive aliases", previous, name)
+		}
+		if hasSymlinkAncestor(name, seen, seenFolded) {
 			return fmt.Errorf("source archive path %q descends through a symlink", name)
 		}
+		seenFolded[foldedName] = name
 		if header.Size < 0 {
 			return fmt.Errorf("source archive member %q has a negative size", name)
 		}
@@ -367,8 +374,14 @@ func normalizeSymlinkTarget(name, target string) (string, error) {
 
 func validateSymlinkTargets(links []deferredLink, maxResolutionBytes int64) error {
 	targets := make(map[string]string, len(links))
+	foldedTargets := make(map[string]string, len(links))
 	for _, link := range links {
+		foldedName := foldArchivePath(link.name)
+		if previous, duplicate := foldedTargets[foldedName]; duplicate && previous != link.name {
+			return fmt.Errorf("unsafe source archive symlinks %q and %q have case-insensitive path aliases", previous, link.name)
+		}
 		targets[link.name] = link.target
+		foldedTargets[foldedName] = link.name
 	}
 	const (
 		resolving uint8 = iota + 1
@@ -452,6 +465,9 @@ func validateSymlinkTargets(links []deferredLink, maxResolutionBytes int64) erro
 			candidateParts = append(candidateParts, component)
 			candidate := strings.Join(candidateParts, "/")
 			if _, isLink := targets[candidate]; !isLink {
+				if alias, isCaseInsensitiveAlias := foldedTargets[foldArchivePath(candidate)]; isCaseInsensitiveAlias {
+					return fmt.Errorf("unsafe source archive symlink %q: target refers to symlink %q through a case-insensitive path alias", root.name, alias)
+				}
 				if current.stackShared {
 					current.stack = append([]string(nil), current.stack...)
 					current.stackShared = false
@@ -474,6 +490,24 @@ func validateSymlinkTargets(links []deferredLink, maxResolutionBytes int64) erro
 		}
 	}
 	return nil
+}
+
+// foldArchivePath gives paths the same Unicode simple-fold equivalence used by
+// strings.EqualFold, while preserving separators. It lets archive validation
+// reject a link lookup that Windows could resolve to a differently-cased link.
+func foldArchivePath(name string) string {
+	var folded strings.Builder
+	folded.Grow(len(name))
+	for _, character := range name {
+		minimum := character
+		for next := unicode.SimpleFold(character); next != character; next = unicode.SimpleFold(next) {
+			if next < minimum {
+				minimum = next
+			}
+		}
+		folded.WriteRune(minimum)
+	}
+	return folded.String()
 }
 
 func validatePortableComponents(name string) error {
@@ -508,9 +542,12 @@ func validatePortableComponent(component string) error {
 	return nil
 }
 
-func hasSymlinkAncestor(name string, entries map[string]byte) bool {
+func hasSymlinkAncestor(name string, entries map[string]byte, foldedEntries map[string]string) bool {
 	for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 		if entries[parent] == tar.TypeSymlink {
+			return true
+		}
+		if original, ok := foldedEntries[foldArchivePath(parent)]; ok && entries[original] == tar.TypeSymlink {
 			return true
 		}
 	}

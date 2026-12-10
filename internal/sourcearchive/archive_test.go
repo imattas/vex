@@ -123,6 +123,7 @@ func TestExtractTarGzRejectsUnsafeAndDuplicatePaths(t *testing.T) {
 		{name: "windows device name", entries: []archiveEntry{{name: "pkg/CON.txt", data: "bad"}}},
 		{name: "trailing dot alias", entries: []archiveEntry{{name: "pkg/file.", data: "bad"}}},
 		{name: "duplicate normalized path", entries: []archiveEntry{{name: "pkg/./same", data: "one"}, {name: "pkg/same", data: "two"}}},
+		{name: "case-insensitive path alias", entries: []archiveEntry{{name: "pkg/File", data: "one"}, {name: "pkg/file", data: "two"}}},
 		{name: "file as parent", entries: []archiveEntry{{name: "pkg", data: "file"}, {name: "pkg/child", data: "bad"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -165,8 +166,13 @@ func TestExtractTarGzRejectsEscapingAndExploitableLinks(t *testing.T) {
 			{name: "pkg/first", kind: tar.TypeSymlink, link: "second"},
 			{name: "pkg/second", kind: tar.TypeSymlink, link: "first"},
 		}},
+		{name: "case-insensitive symlink alias escapes after parent traversal", entries: []archiveEntry{
+			{name: "pkg/A", kind: tar.TypeSymlink, link: ".."},
+			{name: "pkg/link", kind: tar.TypeSymlink, link: "a/../outside"},
+		}},
 		{name: "absolute symlink", entries: []archiveEntry{{name: "pkg/link", kind: tar.TypeSymlink, link: "/outside"}}},
 		{name: "entry below symlink", entries: []archiveEntry{{name: "pkg/link", kind: tar.TypeSymlink, link: "src"}, {name: "pkg/link/main.vx", data: "bad"}}},
+		{name: "entry below case-insensitive symlink alias", entries: []archiveEntry{{name: "pkg/Link", kind: tar.TypeSymlink, link: "src"}, {name: "pkg/link/main.vx", data: "bad"}}},
 		{name: "hardlink", entries: []archiveEntry{{name: "pkg/link", kind: tar.TypeLink, link: "pkg/file"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -182,10 +188,28 @@ func TestExtractTarGzRejectsEscapingAndExploitableLinks(t *testing.T) {
 	}
 }
 
-func TestExtractTarGzSymlinkChainCannotExposeOutsideFile(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink extraction requires the Linux test environment")
+func TestValidateSymlinkTargetsRejectsCaseInsensitiveLinkAliases(t *testing.T) {
+	links := []deferredLink{
+		{name: "Pkg/A", target: ".."},
+		{name: "pkg/link", target: "a/../outside"},
 	}
+	if err := validateSymlinkTargets(links, 1<<20); err == nil {
+		t.Fatal("case-insensitive symlink alias was accepted")
+	}
+}
+
+func TestFoldArchivePathMatchesUnicodeCaseFolding(t *testing.T) {
+	for _, pair := range [][2]string{{"Pkg/A", "pkg/a"}, {"K", "K"}, {"Σ", "ς"}} {
+		if !strings.EqualFold(pair[0], pair[1]) {
+			t.Fatalf("test pair %q and %q is not case-fold equal", pair[0], pair[1])
+		}
+		if foldArchivePath(pair[0]) != foldArchivePath(pair[1]) {
+			t.Fatalf("folded paths differ for %q and %q", pair[0], pair[1])
+		}
+	}
+}
+
+func TestExtractTarGzSymlinkChainCannotExposeOutsideFile(t *testing.T) {
 	root := t.TempDir()
 	destination := filepath.Join(root, "package")
 	outside := filepath.Join(root, "outside")
@@ -194,8 +218,8 @@ func TestExtractTarGzSymlinkChainCannotExposeOutsideFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	archive := makeArchive(t,
-		archiveEntry{name: "pkg/back", kind: tar.TypeSymlink, link: ".."},
-		archiveEntry{name: "pkg/link", kind: tar.TypeSymlink, link: "back/../outside"},
+		archiveEntry{name: "Pkg/A", kind: tar.TypeSymlink, link: ".."},
+		archiveEntry{name: "pkg/link", kind: tar.TypeSymlink, link: "a/../outside"},
 	)
 	digest := sha256.Sum256(archive)
 	err := ExtractTarGz(bytes.NewReader(archive), destination, digest, Limits{MaxArchiveBytes: 1 << 20, MaxExpandedBytes: 1 << 20, MaxEntries: 10})
