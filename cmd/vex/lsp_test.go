@@ -1135,6 +1135,58 @@ func TestLSPRenameUpdatesResolvedSymbolAcrossSiblingFiles(t *testing.T) {
 	}
 }
 
+func TestLSPRenameUpdatesResolvedSymbolAcrossImportedModulesWithDirtyBuffer(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "main.vx")
+	helperPath := filepath.Join(directory, "helpers", "helpers.vx")
+	mainText := "module app\nimport \"helpers\"\nfn main() -> i32 { return helpers.answer() }\n"
+	diskHelper := "module helpers\npub fn answer() -> i32 { return 42 }\npub fn relay() -> i32 { return answer() }\n"
+	openHelper := "module helpers\npub fn answer() -> i32 { return 43 }\npub fn relay() -> i32 { return answer() }\n"
+	if err := os.MkdirAll(filepath.Dir(helperPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainPath, []byte(mainText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helperPath, []byte(diskHelper), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mainURI, helperURI := fileURIForPath(mainPath), fileURIForPath(helperPath)
+	server := &languageServer{documents: map[string]*lspDocument{
+		mainURI:   {uri: mainURI, version: 1, text: []byte(mainText)},
+		helperURI: {uri: helperURI, version: 4, text: []byte(openHelper)},
+	}}
+	mainPosition := positionAtUTF16(source.New(mainPath, []byte(mainText)), strings.Index(mainText, "answer()"))
+	params, _ := json.Marshal(map[string]any{
+		"textDocument": map[string]any{"uri": mainURI},
+		"position":     mainPosition,
+		"newName":      "lookup",
+	})
+	edit, problem := server.rename(params)
+	if problem != nil {
+		t.Fatalf("cross-import rename request: %+v", problem)
+	}
+	if len(edit.Changes[mainURI]) != 1 || len(edit.Changes[helperURI]) != 2 {
+		t.Fatalf("cross-import rename edits = %#v, want one caller and declaration/reference in dirty imported buffer", edit.Changes)
+	}
+	for uri, original := range map[string]string{mainURI: mainText, helperURI: openHelper} {
+		path, err := filePathFromURI(uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := source.New(path, []byte(original))
+		updated := append([]byte(nil), file.Text...)
+		for _, change := range edit.Changes[uri] {
+			start := byteOffsetAtUTF16(file, change.Range.Start)
+			end := byteOffsetAtUTF16(file, change.Range.End)
+			updated = append(append(append([]byte(nil), updated[:start]...), change.NewText...), updated[end:]...)
+		}
+		if strings.Contains(string(updated), "answer") || !strings.Contains(string(updated), "lookup") {
+			t.Errorf("cross-import rename result for %s = %q", uri, updated)
+		}
+	}
+}
+
 func TestLSPRenameRejectsKeywordsAndBindingChanges(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "main.vx")

@@ -62,6 +62,7 @@ type lspAnalysis struct {
 	program     *parser.Program
 	typed       *sema.Result
 	diagnostics []session.Diagnostic
+	projectRoot string
 }
 
 type lspPosition struct {
@@ -647,10 +648,35 @@ func (s *languageServer) analyzeProjectRootOnDisk(rootPath, requiredPath string)
 		program:     program,
 		typed:       typed,
 		diagnostics: diagnostics,
+		projectRoot: rootPath,
 	}
 	for _, file := range files {
 		tokens, _ := lexer.Lex(file)
 		analysis.tokens[lspPathKey(file.Name)] = tokens
+	}
+	return analysis, true
+}
+
+func analyzeLSPProjectRoot(rootPath string, overlays map[string][]byte) (*lspAnalysis, bool) {
+	project, loadDiagnostics := session.LoadProjectWithOverlays(rootPath, overlays)
+	if project == nil || len(loadDiagnostics) != 0 || project.Files == nil {
+		return nil, false
+	}
+	files := project.Files.Files()
+	program, typed, diagnostics := session.FrontendProject(project)
+	analysis := &lspAnalysis{
+		files:       make(map[string]*source.File, len(files)),
+		tokens:      make(map[string][]lexer.Token, len(files)),
+		program:     program,
+		typed:       typed,
+		diagnostics: diagnostics,
+		projectRoot: rootPath,
+	}
+	for _, file := range files {
+		key := lspPathKey(file.Name)
+		analysis.files[key] = file
+		tokens, _ := lexer.Lex(file)
+		analysis.tokens[key] = tokens
 	}
 	return analysis, true
 }
@@ -1477,7 +1503,20 @@ func (s *languageServer) rename(params json.RawMessage) (*lspWorkspaceEdit, *lsp
 		}
 		updatedFiles = append(updatedFiles, source.New(moduleFile.Name, updated))
 	}
-	validated := analyzeLSPFiles(updatedFiles)
+	var validated *lspAnalysis
+	if analysis.projectRoot != "" {
+		overlays := make(map[string][]byte, len(updatedFiles))
+		for _, updated := range updatedFiles {
+			overlays[updated.Name] = updated.Text
+		}
+		var ok bool
+		validated, ok = analyzeLSPProjectRoot(analysis.projectRoot, overlays)
+		if !ok {
+			return nil, &lspError{-32602, "Rename could not reload the analyzed module graph"}
+		}
+	} else {
+		validated = analyzeLSPFiles(updatedFiles)
+	}
 	if validated.typed == nil || session.HasErrors(validated.diagnostics) {
 		return nil, &lspError{-32602, "Rename would make the module invalid"}
 	}
