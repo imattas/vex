@@ -909,6 +909,10 @@ func Verify(m *Module) []Diagnostic {
 						if in.Type != "Result<[]u8, i32>" || len(in.Args) != 2 || valueType(in.Args[0]) != "[]u8" || valueType(in.Args[1]) != "u64" || in.Left != -1 || !in.Safepoint {
 							bad("VX-M033", "std.fs read_file call shape is invalid")
 						}
+					} else if in.Callee == "fs.write_file" {
+						if in.Type != "Result<void, i32>" || len(in.Args) != 2 || valueType(in.Args[0]) != "[]u8" || valueType(in.Args[1]) != "[]u8" || in.Left != -1 || !in.Safepoint {
+							bad("VX-M033", "std.fs write_file call shape is invalid")
+						}
 					} else if in.Callee == "time.sleep_ns" {
 						if in.Type != "Result<void, i32>" || len(in.Args) != 1 || valueType(in.Args[0]) != "u64" || in.Left != -1 || !in.Safepoint {
 							bad("VX-M033", "std.time sleep call shape is invalid")

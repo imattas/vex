@@ -4,7 +4,7 @@ package runtime
 import _ "embed"
 
 // ABIVersion changes whenever compiler/runtime call contracts change.
-const ABIVersion = 11
+const ABIVersion = 12
 
 // Source is linked into every generated native executable.
 //

@@ -75,6 +75,11 @@ int32_t vexrt_time_sleep_ns(uint64_t duration);
    byte path must not contain NUL and is limited to PATH_MAX - 1 bytes. */
 int32_t vexrt_fs_read_file(const unsigned char *path_data, size_t path_start,
                            size_t path_len, uint64_t max_bytes, VexString *out);
+/* Creates or truncates a regular file and writes the byte slice unchanged.
+   Non-regular files are rejected before descriptor truncation. */
+int32_t vexrt_fs_write_file(const unsigned char *path_data, size_t path_start,
+                            size_t path_len, const unsigned char *data,
+                            size_t data_start, size_t data_len);
 /* Reads up to capacity bytes from stdin. Returns a byte count (0 for EOF or
    zero capacity), or the negated errno value on failure. */
 int64_t vexrt_io_read_some(void *buffer, uint64_t capacity);

@@ -1,0 +1,23 @@
+module fs_write_file
+import "std/fs" as filesystem
+import "std/io" as io
+import "std/os" as process
+fn main() {
+    match process.argument(1u64) {
+        Some(raw_path) => {
+            var contents: [4] byte = [255, 0, 65, 128]
+            let bytes: [] byte = contents[..]
+            match filesystem.write_file(raw_path[1..], bytes) {
+                Ok => {
+                    io.println("write ok")
+                }
+                Err(code) => {
+                    io.println(code)
+                }
+            }
+        }
+        None => {
+            io.println("missing path")
+        }
+    }
+}

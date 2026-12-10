@@ -20,7 +20,7 @@
 #include <sys/random.h>
 #include "runtime.h"
 
-#define VEX_RUNTIME_ABI_VERSION 11u
+#define VEX_RUNTIME_ABI_VERSION 12u
 #define VEXRT_INITIAL_THRESHOLD ((size_t)1024 * 1024)
 
 typedef struct VexObject {
@@ -601,6 +601,15 @@ int32_t vexrt_time_sleep_ns(uint64_t duration) {
 #ifndef VEXRT_FS_FREE_CALL
 #define VEXRT_FS_FREE_CALL free
 #endif
+#ifndef VEXRT_FS_WRITE_OPEN_CALL
+#define VEXRT_FS_WRITE_OPEN_CALL open
+#endif
+#ifndef VEXRT_FS_WRITE_FTRUNCATE_CALL
+#define VEXRT_FS_WRITE_FTRUNCATE_CALL ftruncate
+#endif
+#ifndef VEXRT_FS_WRITE_CALL
+#define VEXRT_FS_WRITE_CALL write
+#endif
 
 int32_t vexrt_fs_read_file(const unsigned char *path_data, size_t path_start,
                            size_t path_len, uint64_t max_bytes, VexString *out) {
@@ -718,6 +727,89 @@ int32_t vexrt_fs_read_file(const unsigned char *path_data, size_t path_start,
     out->data = managed;
     out->len = length;
     return 0;
+}
+
+int32_t vexrt_fs_write_file(const unsigned char *path_data, size_t path_start,
+                            size_t path_len, const unsigned char *data,
+                            size_t data_start, size_t data_len) {
+    vexrt_require_initialized();
+    if (path_len >= PATH_MAX) return ENAMETOOLONG;
+    if (path_start > SIZE_MAX - path_len || (path_len != 0 && path_data == NULL) ||
+        data_start > SIZE_MAX - data_len || (data_len != 0 && data == NULL)) {
+        return EINVAL;
+    }
+
+    char *path = VEXRT_FS_MALLOC_CALL(path_len + 1);
+    if (path == NULL) return ENOMEM;
+    if (path_len != 0) {
+        const unsigned char *path_bytes = path_data + path_start;
+        if (memchr(path_bytes, '\0', path_len) != NULL) {
+            VEXRT_FS_FREE_CALL(path);
+            return EINVAL;
+        }
+        memcpy(path, path_bytes, path_len);
+    }
+    path[path_len] = '\0';
+
+    int32_t result = 0;
+    vexrt_blocking_enter();
+    int descriptor;
+    do {
+        descriptor = VEXRT_FS_WRITE_OPEN_CALL(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0666);
+    } while (descriptor < 0 && errno == EINTR);
+    if (descriptor < 0) {
+        int error = errno;
+        result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+    } else {
+        struct stat metadata;
+        int stat_result;
+        do {
+            stat_result = VEXRT_FS_FSTAT_CALL(descriptor, &metadata);
+        } while (stat_result != 0 && errno == EINTR);
+        if (stat_result != 0) {
+            int error = errno;
+            result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+        } else if (!S_ISREG(metadata.st_mode)) {
+            result = EINVAL;
+        } else {
+            int truncated;
+            do {
+                truncated = VEXRT_FS_WRITE_FTRUNCATE_CALL(descriptor, 0);
+            } while (truncated != 0 && errno == EINTR);
+            if (truncated != 0) {
+                int error = errno;
+                result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+            }
+        }
+
+        size_t written = 0;
+        while (result == 0 && written < data_len) {
+            size_t amount = data_len - written;
+            if (amount > (size_t)SSIZE_MAX) amount = (size_t)SSIZE_MAX;
+            const unsigned char *source = data + data_start + written;
+            ssize_t count;
+            do {
+                count = VEXRT_FS_WRITE_CALL(descriptor, source, amount);
+            } while (count < 0 && errno == EINTR);
+            if (count < 0) {
+                int error = errno;
+                result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+                break;
+            }
+            if (count == 0 || (size_t)count > amount) {
+                result = EIO;
+                break;
+            }
+            written += (size_t)count;
+        }
+        if (VEXRT_FS_CLOSE_CALL(descriptor) != 0 && result == 0) {
+            int error = errno;
+            result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+        }
+    }
+    vexrt_blocking_leave();
+    VEXRT_FS_FREE_CALL(path);
+    return result;
 }
 
 static int vexrt_offsets_are_valid(size_t payload_size, size_t count, const size_t *offsets) {

@@ -343,6 +343,28 @@ run_case_with_args_release fs_read_file_release fs_read_file.vx $'read 65\n255\n
 run_case_with_args_release fs_read_file_release_gc_stress fs_read_file.vx $'read 65\n255\n0\n65\n128' 1 "x$fs_binary"
 run_case_with_args_release fs_read_file_over_limit_release fs_read_file.vx '27' 0 "x$fs_over"
 
+fs_write_expected="$tmp/fs_write_expected.bin"
+fs_write_replace="$tmp/fs_write_replace.bin"
+fs_write_create="$tmp/fs_write_created.bin"
+fs_write_symlink_target="$tmp/fs_write_symlink_target.bin"
+fs_write_symlink="$tmp/fs_write_symlink.bin"
+printf '\377\000A\200' > "$fs_write_expected"
+printf 'old, longer contents' > "$fs_write_replace"
+run_case_with_args fs_write_file_replace fs_write_file.vx 'write ok' 0 "x$fs_write_replace"
+cmp "$fs_write_expected" "$fs_write_replace"
+run_case_with_args fs_write_file_gc_stress fs_write_file.vx 'write ok' 1 "x$fs_write_replace"
+cmp "$fs_write_expected" "$fs_write_replace"
+run_case_with_args_release fs_write_file_release fs_write_file.vx 'write ok' 0 "x$fs_write_replace"
+cmp "$fs_write_expected" "$fs_write_replace"
+rm -f "$fs_write_create"
+run_case_with_args fs_write_file_create fs_write_file.vx 'write ok' 0 "x$fs_write_create"
+cmp "$fs_write_expected" "$fs_write_create"
+run_case_with_args fs_write_file_missing_parent fs_write_file.vx '2' 0 "x$tmp/fs_write_missing_parent/file.bin"
+printf 'symlink target before write' > "$fs_write_symlink_target"
+ln -s "$fs_write_symlink_target" "$fs_write_symlink"
+run_case_with_args fs_write_file_symlink fs_write_file.vx 'write ok' 0 "x$fs_write_symlink"
+cmp "$fs_write_expected" "$fs_write_symlink_target"
+
 run_panic i32_overflow_debug i32_overflow.vx debug
 run_panic i32_overflow_release i32_overflow.vx release
 for fixture in array_oob array_negative_index array_store_oob shift_negative shift_out_of_range float_cast_overflow float_cast_nan float_cast_negative_unsigned integer_cast_overflow integer_cast_negative_unsigned integer_cast_unsigned_signed; do

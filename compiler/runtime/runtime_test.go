@@ -490,6 +490,7 @@ int vexrt_test_fs_open(const char *path, int flags) {
     return 17;
 }
 
+
 long vexrt_test_fs_read(int fd, void *buffer, size_t count) {
     (void)fd; ++read_calls;
     char action = actions[action_at];
@@ -598,6 +599,175 @@ int main(void) {
 	}
 	if output, err := exec.Command(executable).CombinedOutput(); err != nil {
 		t.Fatalf("fs.read_file harness: %v output=%q", err, output)
+	}
+}
+
+func TestRuntimeFSWriteFileSyscallContract(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("runtime integration tests currently target Linux x86-64")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is unavailable")
+	}
+	dir := t.TempDir()
+	seam := `int vexrt_test_fs_open(const char *, int, ...);
+int vexrt_test_fs_fstat(int, void *);
+int vexrt_test_fs_ftruncate(int, long long);
+long vexrt_test_fs_write(int, const void *, unsigned long);
+int vexrt_test_fs_close(int);
+#define VEXRT_FS_WRITE_OPEN_CALL vexrt_test_fs_open
+#define VEXRT_FS_FSTAT_CALL vexrt_test_fs_fstat
+#define VEXRT_FS_WRITE_FTRUNCATE_CALL vexrt_test_fs_ftruncate
+#define VEXRT_FS_WRITE_CALL vexrt_test_fs_write
+#define VEXRT_FS_CLOSE_CALL vexrt_test_fs_close
+`
+	seamPath := filepath.Join(dir, "seam.h")
+	if err := os.WriteFile(seamPath, []byte(seam), 0600); err != nil {
+		t.Fatal(err)
+	}
+	program := `#define _GNU_SOURCE
+#include <sys/types.h>
+#include "runtime.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/stat.h>
+
+static const unsigned char expected_path[] = {'f', 0xff, 'x'};
+static const unsigned char expected_data[] = {0xff, 0x00, 0x41, 0x80};
+static const unsigned char data[] = {0x91, 0xff, 0x00, 0x41, 0x80, 0x92};
+static const unsigned char path_data[] = {0x91, 'f', 0xff, 'x', 0x92};
+static unsigned char written[32];
+static size_t written_len, action_at, write_calls, open_calls, stat_calls, truncate_calls, close_calls;
+static const char *actions;
+static int open_error, stat_error, truncate_error, close_error, non_regular, empty_path, open_interrupts, stat_interrupts, truncate_interrupts;
+static int sequence, stat_order, truncate_order, write_order;
+
+int vexrt_test_fs_open(const char *path, int flags, ...) {
+    ++open_calls; ++sequence;
+    if (open_interrupts != 0) { --open_interrupts; errno = EINTR; return -1; }
+    va_list arguments; va_start(arguments, flags); unsigned int mode = va_arg(arguments, unsigned int); va_end(arguments);
+    if ((flags & O_ACCMODE) != O_WRONLY || (flags & (O_CREAT | O_CLOEXEC | O_NONBLOCK)) != (O_CREAT | O_CLOEXEC | O_NONBLOCK) || (flags & O_TRUNC) != 0 || mode != 0666) { errno = EINVAL; return -1; }
+    if (empty_path) { if (path[0] != 0) { errno = EINVAL; return -1; } errno = ENOENT; return -1; }
+    if (strlen(path) != sizeof(expected_path) || memcmp(path, expected_path, sizeof(expected_path)) != 0) { errno = EINVAL; return -1; }
+    if (open_error != 0) { errno = open_error; return -1; }
+    return 23;
+}
+
+int vexrt_test_fs_fstat(int fd, void *opaque) {
+    ++stat_calls; stat_order = ++sequence;
+    if (fd != 23) { errno = EBADF; return -1; }
+    if (stat_interrupts != 0) { --stat_interrupts; errno = EINTR; return -1; }
+    if (stat_error != 0) { errno = stat_error; return -1; }
+    struct stat *metadata = (struct stat *)opaque;
+    memset(metadata, 0, sizeof(*metadata));
+    metadata->st_mode = non_regular ? S_IFIFO : S_IFREG;
+    return 0;
+}
+
+int vexrt_test_fs_ftruncate(int fd, long long length) {
+    ++truncate_calls; truncate_order = ++sequence;
+    if (fd != 23 || length != 0) { errno = EINVAL; return -1; }
+    if (truncate_interrupts != 0) { --truncate_interrupts; errno = EINTR; return -1; }
+    if (truncate_error != 0) { errno = truncate_error; return -1; }
+    return 0;
+}
+
+long vexrt_test_fs_write(int fd, const void *buffer, size_t count) {
+    ++write_calls; if (write_order == 0) write_order = ++sequence;
+    if (fd != 23) { errno = EBADF; return -1; }
+    char action = actions[action_at];
+    if (action == 0) return 0;
+    ++action_at;
+    if (action == 'e') { errno = EINTR; return -1; }
+    if (action == 'r') { errno = EACCES; return -1; }
+    size_t amount = (size_t)(action - '0');
+    if (amount > count) amount = count;
+    if (amount > sizeof(data) - written_len) amount = sizeof(data) - written_len;
+    memcpy(written + written_len, buffer, amount); written_len += amount;
+    return (long)amount;
+}
+
+int vexrt_test_fs_close(int fd) {
+    ++close_calls;
+    if (fd != 23) { errno = EBADF; return -1; }
+    if (close_error != 0) { errno = close_error; return -1; }
+    return 0;
+}
+
+static void reset(const char *next_actions) {
+    actions = next_actions; action_at = written_len = write_calls = open_calls = stat_calls = truncate_calls = close_calls = 0;
+    open_error = stat_error = truncate_error = close_error = non_regular = empty_path = open_interrupts = stat_interrupts = truncate_interrupts = 0;
+    sequence = stat_order = truncate_order = write_order = 0;
+    memset(written, 0, sizeof(written));
+}
+
+int main(void) {
+    vexrt_init(5);
+    reset("e22"); open_interrupts = stat_interrupts = truncate_interrupts = 1;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 1, sizeof(expected_data)) != 0) return 10;
+    if (written_len != sizeof(expected_data) || memcmp(written, expected_data, sizeof(expected_data)) != 0 || write_calls != 3 || close_calls != 1 || open_calls != 2 || stat_calls != 2 || truncate_calls != 2) return 11;
+    if (!(stat_order < truncate_order && truncate_order < write_order)) return 12;
+
+    reset(""); truncate_interrupts = 1;
+    if (vexrt_fs_write_file(path_data, 1, 3, NULL, 0, 0) != 0 || truncate_calls != 2 || write_calls != 0 || close_calls != 1) return 13;
+
+    reset(""); non_regular = 1;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 0, sizeof(data)) != EINVAL || truncate_calls != 0 || write_calls != 0 || close_calls != 1) return 14;
+
+    reset(""); stat_error = EACCES; close_error = EIO;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 0, sizeof(data)) != EACCES || truncate_calls != 0 || write_calls != 0 || close_calls != 1) return 25;
+
+    reset(""); truncate_error = EROFS; close_error = EIO;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 0, sizeof(data)) != EROFS || write_calls != 0 || close_calls != 1) return 15;
+
+    reset("0");
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 0, sizeof(data)) != EIO || close_calls != 1) return 16;
+
+    reset("r"); close_error = EIO;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 0, sizeof(data)) != EACCES || close_calls != 1) return 17;
+
+    reset("4"); close_error = EIO;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 1, sizeof(expected_data)) != EIO || written_len != sizeof(expected_data) || close_calls != 1) return 18;
+
+    reset(""); close_error = EIO;
+    if (vexrt_fs_write_file(path_data, 1, 3, NULL, 0, 0) != EIO || truncate_calls != 1 || write_calls != 0 || close_calls != 1) return 26;
+
+    reset(""); open_error = ENOENT;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, 0, sizeof(data)) != ENOENT || stat_calls != 0 || close_calls != 0) return 19;
+
+    reset(""); empty_path = 1;
+    if (vexrt_fs_write_file(NULL, 0, 0, data, 0, sizeof(data)) != ENOENT || open_calls != 1 || stat_calls != 0 || close_calls != 0) return 27;
+
+    reset("");
+    const unsigned char nul_path[] = {'a', 0, 'b'};
+    if (vexrt_fs_write_file(nul_path, 0, sizeof(nul_path), data, 0, sizeof(data)) != EINVAL || open_calls != 0) return 20;
+    unsigned char long_path[PATH_MAX] = {0};
+    if (vexrt_fs_write_file(long_path, 0, sizeof(long_path), data, 0, sizeof(data)) != ENAMETOOLONG || open_calls != 0) return 21;
+    if (vexrt_fs_write_file(path_data, SIZE_MAX, 1, data, 0, sizeof(data)) != EINVAL || open_calls != 0) return 22;
+    if (vexrt_fs_write_file(path_data, 1, 3, NULL, 0, 1) != EINVAL || open_calls != 0) return 23;
+    if (vexrt_fs_write_file(path_data, 1, 3, data, SIZE_MAX, 1) != EINVAL || open_calls != 0) return 24;
+    vexrt_shutdown();
+    return 0;
+}`
+	runtimePath := filepath.Join(dir, "runtime.c")
+	headerPath := filepath.Join(dir, "runtime.h")
+	programPath := filepath.Join(dir, "harness.c")
+	executable := filepath.Join(dir, "harness")
+	for path, data := range map[string][]byte{runtimePath: Source, headerPath: Header, programPath: []byte(currentRuntimeABI(program))} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("clang", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-include", seamPath, programPath, runtimePath, "-o", executable)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile fs.write_file harness: %v\n%s", err, output)
+	}
+	if output, err := exec.Command(executable).CombinedOutput(); err != nil {
+		t.Fatalf("fs.write_file harness: %v output=%q", err, output)
 	}
 }
 

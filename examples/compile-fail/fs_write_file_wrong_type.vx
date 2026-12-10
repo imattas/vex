@@ -1,0 +1,5 @@
+module fs_write_file_wrong_type
+import "std/fs"
+fn main() {
+    let result = fs.write_file("path", "text")
+}

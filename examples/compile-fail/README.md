@@ -23,6 +23,16 @@ byte path and an explicit `u64` size limit.
 Expected diagnostic: `VX-T027`, because `std/fs.read_file` takes a byte-slice
 path and a `u64` limit, not a UTF-8 string and signed integer.
 
+## `fs_write_file_wrong_arity.vx`
+
+Expected diagnostic: `VX-T020`, because `std/fs.write_file` requires a byte
+path and a byte slice to write.
+
+## `fs_write_file_wrong_type.vx`
+
+Expected diagnostic: `VX-T027`, because `std/fs.write_file` does not implicitly
+convert UTF-8 strings to byte slices.
+
 ## `mutable_slice_requires_mutable_source.vx`
 
 Expected diagnostic: `VX-T009`, because a `[]mut T` view cannot be created from

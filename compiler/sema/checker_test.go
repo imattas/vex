@@ -378,6 +378,45 @@ fn bad(path: []byte) { let result = fs.read_file(path, 1i32) }
 	}
 }
 
+func TestStdFSWriteFileUsesExplicitByteSlices(t *testing.T) {
+	diagnostics := checkText(`module main
+import "std/fs" as files
+fn write(path: []byte, contents: []byte) -> Result<void, i32> { return files.write_file(path, contents) }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("std.fs.write_file rejected byte slices: %+v", diagnostics)
+	}
+}
+
+func TestStdFSWriteFileRejectsWrongArityAndTypes(t *testing.T) {
+	for _, test := range []struct {
+		name, source, code string
+	}{
+		{"arity", `module main
+import "std/fs"
+fn bad() { let result = fs.write_file(b"path") }
+`, "VX-T020"},
+		{"path type", `module main
+import "std/fs"
+fn bad(data: []byte) { let result = fs.write_file("path", data) }
+`, "VX-T027"},
+		{"data type", `module main
+import "std/fs"
+fn bad(path: []byte) { let result = fs.write_file(path, "text") }
+`, "VX-T027"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			diagnostics := checkText(test.source)
+			for _, diagnostic := range diagnostics {
+				if diagnostic.Code == test.code {
+					return
+				}
+			}
+			t.Fatalf("std.fs.write_file %s diagnostics = %+v, want %s", test.name, diagnostics, test.code)
+		})
+	}
+}
+
 func TestStdCryptoRandomBytesRequiresMutableByteSlice(t *testing.T) {
 	valid := `module main
 import "std/crypto" as secure

@@ -123,6 +123,33 @@ func TestVerifyFSReadFileCallShape(t *testing.T) {
 	}
 }
 
+func TestVerifyFSWriteFileCallShape(t *testing.T) {
+	result := Enum{Name: "Result<void, i32>", Variants: []string{"Ok", "Err"}, VariantFields: [][]Field{{}, {{Name: "error", Type: "i32"}}}}
+	module := Module{Enums: []Enum{result}, Functions: []Function{{
+		Name: "write", Result: "void", Params: []Param{{Name: "path", Type: "[]u8"}, {Name: "data", Type: "[]u8"}},
+		Locals: []Local{{Name: "path", Type: "[]u8"}, {Name: "data", Type: "[]u8"}},
+		Blocks: []Block{{Instructions: []Instruction{
+			{Dest: 0, Op: OpParameter, Type: "[]u8", Slot: 0},
+			{Dest: 1, Op: OpParameter, Type: "[]u8", Slot: 1},
+			{Dest: 2, Op: OpCall, Type: "Result<void, i32>", Callee: "fs.write_file", Left: -1, Args: []int{0, 1}, Safepoint: true},
+		}, Terminator: Terminator{Op: TermReturn, Value: -1, Then: -1, Else: -1}}},
+	}}}
+	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
+	if diagnostics := Verify(&module); len(diagnostics) != 0 {
+		t.Fatalf("valid fs.write_file call rejected: %+v", diagnostics)
+	}
+	module.Functions[0].Blocks[0].Instructions[2].Type = "i32"
+	if diagnostics := Verify(&module); !hasVerifyCode(diagnostics, "VX-M033") {
+		t.Fatalf("fs.write_file accepted a non-Result result: %+v", diagnostics)
+	}
+	module.Functions[0].Blocks[0].Instructions[2].Type = "Result<void, i32>"
+	module.Functions[0].Blocks[0].Instructions[2].Safepoint = false
+	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
+	if diagnostics := Verify(&module); !hasVerifyCode(diagnostics, "VX-M033") {
+		t.Fatalf("fs.write_file without a safepoint accepted: %+v", diagnostics)
+	}
+}
+
 func TestVerifyStdIOWriteAllStderrShape(t *testing.T) {
 	result := Enum{Name: "Result<void, i32>", Variants: []string{"Ok", "Err"}, VariantFields: [][]Field{
 		{}, {{Name: "error", Type: "i32"}},

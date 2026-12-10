@@ -5268,6 +5268,29 @@ func (c *checker) call(call *parser.CallExpr, expected Type) Type {
 				c.ioUsed[base.Span.File] = used
 			}
 			used[base.Name] = true
+			if field.Name == "write_file" {
+				if len(call.Arguments) != 2 {
+					c.error("VX-T020", "fs.write_file expects a byte path and byte contents", call.Span)
+					for _, argument := range call.Arguments {
+						c.expression(argument, Type{})
+					}
+					return Type{Name: "<error>"}
+				}
+				for _, argument := range call.Arguments {
+					argumentType := c.expression(argument, Type{})
+					if argumentType.Name == "never" {
+						return Type{Name: "never"}
+					}
+					c.requireCompatible(Type{Name: "[]u8"}, argumentType, argument)
+				}
+				resultType := "Result<void, i32>"
+				if !c.instantiateGenericEnum(resultType) {
+					c.error("VX-T080", "could not instantiate std.fs write result type", call.Span)
+					return Type{Name: "<error>"}
+				}
+				c.result.CallTargets[call] = "fs.write_file"
+				return Type{Name: resultType}
+			}
 			if field.Name != "read_file" {
 				c.error("VX-T024", "unsupported std.fs operation '"+field.Name+"'", field.Span)
 				for _, argument := range call.Arguments {
