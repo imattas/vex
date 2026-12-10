@@ -945,6 +945,53 @@ func TestLSPDefinitionAndReferencesCrossImportedOnDiskModule(t *testing.T) {
 	}
 }
 
+func TestLSPImportedProjectDiagnosticsUseDirtyBuffers(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "main.vx")
+	helperPath := filepath.Join(directory, "helpers", "helpers.vx")
+	mainText := "module app\nimport \"helpers\"\nfn main() -> i32 { return helpers.answer() }\n"
+	diskHelper := "module helpers\npub fn answer() -> i32 { return 42 }\n"
+	openHelper := "module helpers\npub fn answer() -> i32 { return missing }\n"
+	if err := os.MkdirAll(filepath.Dir(helperPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainPath, []byte(mainText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helperPath, []byte(diskHelper), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mainURI, helperURI := fileURIForPath(mainPath), fileURIForPath(helperPath)
+	mainDoc := &lspDocument{uri: mainURI, version: 3, text: []byte(mainText)}
+	helperDoc := &lspDocument{uri: helperURI, version: 8, text: []byte(openHelper)}
+	var output bytes.Buffer
+	server := &languageServer{out: &output, documents: map[string]*lspDocument{mainURI: mainDoc, helperURI: helperDoc}}
+	server.publishDiagnostics(mainDoc)
+	messages := readLSPNotifications(t, bufio.NewReader(&output))
+	if len(messages) != 2 {
+		t.Fatalf("imported workspace diagnostic notifications = %d, want both open files: %#v", len(messages), messages)
+	}
+	var foundUnsavedError bool
+	for _, message := range messages {
+		params := message["params"].(map[string]any)
+		if params["uri"] != helperURI {
+			continue
+		}
+		if params["version"] != float64(8) {
+			t.Errorf("helper diagnostics version = %#v, want 8", params["version"])
+		}
+		for _, raw := range params["diagnostics"].([]any) {
+			diagnostic := raw.(map[string]any)
+			if diagnostic["code"] == "VX-T008" && strings.Contains(diagnostic["message"].(string), "missing") {
+				foundUnsavedError = true
+			}
+		}
+	}
+	if !foundUnsavedError {
+		t.Fatalf("diagnostics ignored unsaved imported buffer: %#v", messages)
+	}
+}
+
 func TestLSPNavigationDoesNotCrossSiblingModuleBoundary(t *testing.T) {
 	directory := t.TempDir()
 	mainPath := filepath.Join(directory, "main.vx")

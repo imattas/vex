@@ -757,6 +757,40 @@ func TestLoadedProjectFrontendCanRunMoreThanOnce(t *testing.T) {
 	}
 }
 
+func TestLoadProjectWithOverlaysUsesOpenImportedSource(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := filepath.Join(dir, "main.vx")
+	helperPath := filepath.Join(dir, "helpers", "helpers.vx")
+	writeSource(t, mainPath, "module app\nimport \"helpers\"\nfn main() -> i32 { return helpers.answer() }\n")
+	writeSource(t, helperPath, "module helpers\npub fn answer() -> i32 { return 42 }\n")
+	openHelper := []byte("module helpers\npub fn answer() -> i32 { return 43 }\n")
+	project, diagnostics := LoadProjectWithOverlays(mainPath, map[string][]byte{helperPath: openHelper})
+	if len(diagnostics) != 0 {
+		t.Fatalf("load diagnostics: %+v", diagnostics)
+	}
+	loadedHelper, ok := project.Files.Get(helperPath)
+	if !ok {
+		t.Fatalf("imported file %s is missing from loaded project", helperPath)
+	}
+	if string(loadedHelper.Text) != string(openHelper) {
+		t.Fatalf("loaded imported file = %q, want open buffer %q", loadedHelper.Text, openHelper)
+	}
+	_, _, diagnostics = FrontendProject(project)
+	if len(diagnostics) != 0 {
+		t.Fatalf("frontend diagnostics: %+v", diagnostics)
+	}
+}
+
+func TestLoadProjectWithOverlaysEnforcesProjectByteLimit(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := filepath.Join(dir, "main.vx")
+	writeSource(t, mainPath, "module app\nfn main() {}\n")
+	project, diagnostics := LoadProjectWithOverlays(mainPath, map[string][]byte{mainPath: make([]byte, maxModuleBytes+1)})
+	if project == nil || !HasErrors(diagnostics) || diagnostics[0].Code != "VX-MOD010" {
+		t.Fatalf("oversized root overlay: project=%v diagnostics=%+v, want VX-MOD010", project != nil, diagnostics)
+	}
+}
+
 func TestReadModuleSourceEnforcesByteLimit(t *testing.T) {
 	got, err := readBoundedModuleSource(strings.NewReader("four"), 4)
 	if err != nil || string(got) != "four" {

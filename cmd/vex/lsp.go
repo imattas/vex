@@ -540,10 +540,8 @@ func (s *languageServer) analyzeDocument(doc *lspDocument, path string) *lspAnal
 	return analysis
 }
 
-// analyzeImportedProjectOnDisk enables navigation through the resolved local
-// import graph when every source in that graph is represented by its on-disk
-// contents. Dirty buffers continue through the same-directory overlay path
-// below, which preserves the server's existing open-buffer behavior.
+// analyzeImportedProjectOnDisk analyzes the resolved local import graph,
+// overlaying open buffers while retaining disk contents for unopened files.
 func (s *languageServer) analyzeImportedProjectOnDisk(path string) (*lspAnalysis, bool) {
 	rootPaths := []string{path}
 	if entry, root, err := resolveProjectSource(path); err == nil && root != "" {
@@ -582,7 +580,14 @@ func (s *languageServer) analyzeImportedProjectOnDisk(path string) (*lspAnalysis
 }
 
 func (s *languageServer) analyzeProjectRootOnDisk(rootPath, requiredPath string) (*lspAnalysis, bool) {
-	project, loadDiagnostics := session.LoadProject(rootPath)
+	overlays := make(map[string][]byte, len(s.documents))
+	for _, open := range s.documents {
+		openPath, err := filePathFromURI(open.uri)
+		if err == nil {
+			overlays[openPath] = open.text
+		}
+	}
+	project, loadDiagnostics := session.LoadProjectWithOverlays(rootPath, overlays)
 	if project == nil || len(loadDiagnostics) != 0 || project.Files == nil {
 		return nil, false
 	}
@@ -605,15 +610,6 @@ func (s *languageServer) analyzeProjectRootOnDisk(rootPath, requiredPath string)
 	}
 	if !rootIncluded || !requiredIncluded {
 		return nil, false
-	}
-	for _, open := range s.documents {
-		openPath, err := filePathFromURI(open.uri)
-		if err != nil {
-			continue
-		}
-		if file := byPath[lspPathKey(openPath)]; file != nil && !bytes.Equal(file.Text, open.text) {
-			return nil, false
-		}
 	}
 	// Same-directory analysis also includes sibling source files even when
 	// they are not imported. Keep that behavior by declining project analysis

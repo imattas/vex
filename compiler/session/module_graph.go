@@ -45,6 +45,7 @@ type LoadedProject struct {
 	stack           []string
 	bytes           int64
 	count           int
+	overlays        map[string][]byte
 }
 
 func LoadModuleFiles(path string) (*source.FileSet, []Diagnostic) {
@@ -56,10 +57,29 @@ func LoadProject(path string) (*LoadedProject, []Diagnostic) {
 	return LoadProjectWithDependencies(path, nil)
 }
 
+// LoadProjectWithOverlays loads a project while replacing on-disk contents
+// with the supplied editor buffers. Overlay keys are filesystem paths; entries
+// not reached by the loaded module graph are ignored.
+func LoadProjectWithOverlays(path string, overlays map[string][]byte) (*LoadedProject, []Diagnostic) {
+	return LoadProjectWithDependenciesAndOverlays(path, nil, overlays)
+}
+
 // LoadProjectWithDependencies loads the root module graph and resolves package
 // imports beneath the src roots supplied for each local package name.
 func LoadProjectWithDependencies(path string, dependencyRoots map[string]string) (*LoadedProject, []Diagnostic) {
-	project := &LoadedProject{Files: source.NewFileSet(), byPath: make(map[string]*loadedModule), dependencyRoots: make(map[string]string)}
+	return LoadProjectWithDependenciesAndOverlays(path, dependencyRoots, nil)
+}
+
+// LoadProjectWithDependenciesAndOverlays resolves dependency roots and uses
+// open editor buffers in preference to on-disk source for matching paths.
+func LoadProjectWithDependenciesAndOverlays(path string, dependencyRoots map[string]string, overlays map[string][]byte) (*LoadedProject, []Diagnostic) {
+	project := &LoadedProject{Files: source.NewFileSet(), byPath: make(map[string]*loadedModule), dependencyRoots: make(map[string]string), overlays: make(map[string][]byte, len(overlays))}
+	for overlayPath, text := range overlays {
+		absolute, err := filepath.Abs(overlayPath)
+		if err == nil {
+			project.overlays[filepath.Clean(absolute)] = append([]byte(nil), text...)
+		}
+	}
 	for name, directory := range dependencyRoots {
 		absolute, err := filepath.Abs(directory)
 		if err != nil {
@@ -105,7 +125,7 @@ func LoadProjectWithDependencies(path string, dependencyRoots map[string]string)
 		return project, []Diagnostic{{Code: "VX-MOD003", Message: "project source file is a symbolic link", Span: rootFile.Span(0, 0)}}
 	}
 	canonicalRootFile := filepath.Join(project.rootDir, filepath.Base(absolute))
-	text, err := readModuleSource(canonicalRootFile, maxModuleBytes)
+	text, err := project.readModuleSource(canonicalRootFile, maxModuleBytes)
 	if err != nil {
 		project.Files.Add(rootFile)
 		if err == errModuleByteLimit {
@@ -167,7 +187,7 @@ func (p *LoadedProject) loadDirectory(importPath, directory, expectedModule stri
 		if p.count >= maxModuleFiles {
 			return nil, []Diagnostic{{Code: "VX-MOD010", Message: "module graph exceeds the source file limit", Span: rootFile.Span(0, 0)}}
 		}
-		text, readErr := readModuleSource(candidate, maxModuleBytes-p.bytes)
+		text, readErr := p.readModuleSource(candidate, maxModuleBytes-p.bytes)
 		if readErr != nil {
 			if readErr == errModuleByteLimit {
 				return nil, []Diagnostic{{Code: "VX-MOD010", Message: readErr.Error(), Span: rootFile.Span(0, 0)}}
@@ -196,6 +216,16 @@ func (p *LoadedProject) loadDirectory(importPath, directory, expectedModule stri
 		return nil, []Diagnostic{{Code: "VX-MOD004", Message: fmt.Sprintf("module directory %s has no matching .vx source files", directory), Span: rootFile.Span(0, 0)}}
 	}
 	return module, diagnostics
+}
+
+func (p *LoadedProject) readModuleSource(path string, limit int64) ([]byte, error) {
+	if overlay, ok := p.overlays[filepath.Clean(path)]; ok {
+		if int64(len(overlay)) > limit {
+			return nil, errModuleByteLimit
+		}
+		return append([]byte(nil), overlay...), nil
+	}
+	return readModuleSource(path, limit)
 }
 
 func readModuleSource(path string, limit int64) ([]byte, error) {
