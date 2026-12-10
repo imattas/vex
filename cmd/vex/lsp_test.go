@@ -1009,9 +1009,11 @@ func TestLSPImportedProjectDiagnosticsUseDirtyBuffers(t *testing.T) {
 	directory := t.TempDir()
 	mainPath := filepath.Join(directory, "main.vx")
 	helperPath := filepath.Join(directory, "helpers", "helpers.vx")
+	extraPath := filepath.Join(directory, "helpers", "support.vx")
 	mainText := "module app\nimport \"helpers\"\nfn main() -> i32 { return helpers.answer() }\n"
 	diskHelper := "module helpers\npub fn answer() -> i32 { return 42 }\n"
 	openHelper := "module helpers\npub fn answer() -> i32 { return missing }\n"
+	extraText := "module helpers\npub fn support() -> i32 { return disk_missing }\n"
 	if err := os.MkdirAll(filepath.Dir(helperPath), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -1021,19 +1023,32 @@ func TestLSPImportedProjectDiagnosticsUseDirtyBuffers(t *testing.T) {
 	if err := os.WriteFile(helperPath, []byte(diskHelper), 0600); err != nil {
 		t.Fatal(err)
 	}
-	mainURI, helperURI := fileURIForPath(mainPath), fileURIForPath(helperPath)
+	if err := os.WriteFile(extraPath, []byte(extraText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mainURI, helperURI, extraURI := fileURIForPath(mainPath), fileURIForPath(helperPath), fileURIForPath(extraPath)
 	mainDoc := &lspDocument{uri: mainURI, version: 3, text: []byte(mainText)}
 	helperDoc := &lspDocument{uri: helperURI, version: 8, text: []byte(openHelper)}
 	var output bytes.Buffer
 	server := &languageServer{out: &output, documents: map[string]*lspDocument{mainURI: mainDoc, helperURI: helperDoc}}
 	server.publishDiagnostics(mainDoc)
 	messages := readLSPNotifications(t, bufio.NewReader(&output))
-	if len(messages) != 2 {
-		t.Fatalf("imported workspace diagnostic notifications = %d, want both open files: %#v", len(messages), messages)
+	if len(messages) != 3 {
+		t.Fatalf("imported workspace diagnostic notifications = %d, want both open files and one unopened import sibling: %#v", len(messages), messages)
 	}
-	var foundUnsavedError bool
+	var foundUnsavedError, foundUnopenedError, unopenedHasNoVersion bool
 	for _, message := range messages {
 		params := message["params"].(map[string]any)
+		if params["uri"] == extraURI {
+			_, unopenedHasNoVersion = params["version"]
+			for _, raw := range params["diagnostics"].([]any) {
+				diagnostic := raw.(map[string]any)
+				if diagnostic["code"] == "VX-T008" && strings.Contains(diagnostic["message"].(string), "disk_missing") {
+					foundUnopenedError = true
+				}
+			}
+			continue
+		}
 		if params["uri"] != helperURI {
 			continue
 		}
@@ -1049,6 +1064,63 @@ func TestLSPImportedProjectDiagnosticsUseDirtyBuffers(t *testing.T) {
 	}
 	if !foundUnsavedError {
 		t.Fatalf("diagnostics ignored unsaved imported buffer: %#v", messages)
+	}
+	if !foundUnopenedError || unopenedHasNoVersion {
+		t.Fatalf("unopened imported file diagnostics = %#v, want disk diagnostic without a version field", messages)
+	}
+}
+
+func TestLSPDiagnosticsClearForFilesRemovedFromImportedGraph(t *testing.T) {
+	directory := t.TempDir()
+	mainPath := filepath.Join(directory, "main.vx")
+	helperPath := filepath.Join(directory, "helpers", "helpers.vx")
+	mainText := "module app\nimport \"helpers\"\nfn main() -> i32 { return helpers.answer() }\n"
+	updatedMain := "module app\nfn main() -> i32 { return 42 }\n"
+	helperText := "module helpers\npub fn answer() -> i32 { return missing }\n"
+	if err := os.MkdirAll(filepath.Dir(helperPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainPath, []byte(mainText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helperPath, []byte(helperText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mainURI, helperURI := fileURIForPath(mainPath), fileURIForPath(helperPath)
+	doc := &lspDocument{uri: mainURI, version: 1, text: []byte(mainText)}
+	var output bytes.Buffer
+	server := &languageServer{out: &output, documents: map[string]*lspDocument{mainURI: doc}}
+	server.publishDiagnostics(doc)
+	initial := readLSPNotifications(t, bufio.NewReader(&output))
+	var foundHelperError bool
+	for _, message := range initial {
+		params := message["params"].(map[string]any)
+		if params["uri"] != helperURI {
+			continue
+		}
+		for _, raw := range params["diagnostics"].([]any) {
+			diagnostic := raw.(map[string]any)
+			foundHelperError = foundHelperError || diagnostic["code"] == "VX-T008"
+		}
+	}
+	if !foundHelperError {
+		t.Fatalf("initial imported-file error was not published: %#v", initial)
+	}
+
+	output.Reset()
+	doc.text = []byte(updatedMain)
+	doc.version = 2
+	server.publishDiagnostics(doc)
+	updated := readLSPNotifications(t, bufio.NewReader(&output))
+	var clearedHelper bool
+	for _, message := range updated {
+		params := message["params"].(map[string]any)
+		if params["uri"] == helperURI && len(params["diagnostics"].([]any)) == 0 {
+			clearedHelper = true
+		}
+	}
+	if !clearedHelper {
+		t.Fatalf("diagnostics for removed import were not cleared: %#v", updated)
 	}
 }
 
@@ -1089,7 +1161,7 @@ func TestLSPWorkspaceDiagnosticsUseOpenSiblingBuffers(t *testing.T) {
 	mainPath := filepath.Join(directory, "main.vx")
 	helperPath := filepath.Join(directory, "helpers.vx")
 	mainText := "module app\nfn main() -> i32 { return helper() }\n"
-	diskHelper := "module app\nfn helper() -> i32 { return 42 }\n"
+	diskHelper := "module app\nfn helper() -> i32 { return disk_missing }\n"
 	openHelper := "module app\nfn helper() -> i32 { return missing }\n"
 	if err := os.WriteFile(mainPath, []byte(mainText), 0600); err != nil {
 		t.Fatal(err)
@@ -1135,13 +1207,28 @@ func TestLSPWorkspaceDiagnosticsUseOpenSiblingBuffers(t *testing.T) {
 	}
 	messages = readLSPNotifications(t, bufio.NewReader(&output))
 	if len(messages) != 2 {
-		t.Fatalf("close refresh notifications = %d, want clear plus remaining sibling", len(messages))
+		t.Fatalf("close refresh notifications = %d, want refreshed remaining and closed sibling diagnostics", len(messages))
 	}
+	var sawClosedDiskFile bool
 	for _, message := range messages {
 		params := message["params"].(map[string]any)
 		if params["uri"] == mainURI && len(params["diagnostics"].([]any)) != 0 {
 			t.Errorf("disk contents were not reanalyzed after closing dirty sibling: %#v", params)
 		}
+		if params["uri"] == helperURI {
+			if _, hasVersion := params["version"]; hasVersion {
+				t.Errorf("closed sibling diagnostics unexpectedly include an open-document version: %#v", params)
+			}
+			for _, raw := range params["diagnostics"].([]any) {
+				diagnostic := raw.(map[string]any)
+				if diagnostic["code"] == "VX-T008" && strings.Contains(diagnostic["message"].(string), "disk_missing") {
+					sawClosedDiskFile = true
+				}
+			}
+		}
+	}
+	if !sawClosedDiskFile {
+		t.Fatalf("closed document was not refreshed from erroneous on-disk source: %#v", messages)
 	}
 }
 

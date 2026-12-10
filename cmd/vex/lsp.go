@@ -51,6 +51,7 @@ type languageServer struct {
 	shutdown         bool
 	exited           bool
 	writeErr         error
+	diagnosticSets   map[string]map[string]struct{}
 	requestContext   context.Context
 	writeMu          *sync.Mutex
 	requestMu        *sync.Mutex
@@ -559,10 +560,8 @@ func (s *languageServer) didClose(params json.RawMessage) *lspError {
 		return &lspError{-32602, "Invalid didClose parameters"}
 	}
 	delete(s.documents, payload.Document.URI)
-	s.writeErr = s.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": payload.Document.URI, "diagnostics": []lspDiagnostic{}}})
 	closedPath, pathErr := filePathFromURI(payload.Document.URI)
 	if pathErr == nil {
-		closedDirectory := lspPathKey(filepath.Dir(closedPath))
 		openURIs := make([]string, 0, len(s.documents))
 		for uri := range s.documents {
 			openURIs = append(openURIs, uri)
@@ -570,12 +569,17 @@ func (s *languageServer) didClose(params json.RawMessage) *lspError {
 		sort.Strings(openURIs)
 		for _, uri := range openURIs {
 			openPath, openErr := filePathFromURI(uri)
-			if openErr == nil && lspPathKey(filepath.Dir(openPath)) == closedDirectory {
-				s.publishDiagnostics(s.documents[uri])
-				break
+			if openErr != nil {
+				continue
+			}
+			analysis := s.analyzeDocument(s.documents[uri], openPath)
+			if analysis.fileFor(closedPath) != nil {
+				s.publishAnalysisDiagnostics(analysis)
+				return nil
 			}
 		}
 	}
+	s.clearDiagnosticsURI(payload.Document.URI)
 	return nil
 }
 
@@ -782,17 +786,18 @@ func (s *languageServer) analyzeImportedProjectOnDisk(path string) (*lspAnalysis
 		}
 	}
 	seenRoots := make(map[string]bool, len(rootPaths))
+	var best *lspAnalysis
 	for _, rootPath := range rootPaths {
 		key := lspPathKey(rootPath)
 		if seenRoots[key] {
 			continue
 		}
 		seenRoots[key] = true
-		if analysis, ok := s.analyzeProjectRootOnDisk(rootPath, path); ok {
-			return analysis, true
+		if analysis, ok := s.analyzeProjectRootOnDisk(rootPath, path); ok && (best == nil || len(analysis.files) > len(best.files)) {
+			best = analysis
 		}
 	}
-	return nil, false
+	return best, best != nil
 }
 
 func (s *languageServer) analyzeProjectRootOnDisk(rootPath, requiredPath string) (*lspAnalysis, bool) {
@@ -808,7 +813,7 @@ func (s *languageServer) analyzeProjectRootOnDisk(rootPath, requiredPath string)
 		return nil, false
 	}
 	files := project.Files.Files()
-	if len(files) < 2 {
+	if len(files) == 0 {
 		return nil, false
 	}
 	byPath := make(map[string]*source.File, len(files))
@@ -2551,21 +2556,20 @@ func (s *languageServer) publishDiagnostics(doc *lspDocument) {
 		return
 	}
 	analysis := s.analyzeDocument(doc, path)
-	openURIs := make([]string, 0, len(s.documents))
-	for uri := range s.documents {
-		openURIs = append(openURIs, uri)
+	s.publishAnalysisDiagnostics(analysis)
+}
+
+func (s *languageServer) publishAnalysisDiagnostics(analysis *lspAnalysis) {
+	files := make([]*source.File, 0, len(analysis.files))
+	for _, file := range analysis.files {
+		files = append(files, file)
 	}
-	sort.Strings(openURIs)
-	for _, uri := range openURIs {
-		openDoc := s.documents[uri]
-		openPath, pathErr := filePathFromURI(uri)
-		if pathErr != nil {
-			continue
-		}
-		file := analysis.fileFor(openPath)
-		if file == nil {
-			continue
-		}
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	groupKey := lspDiagnosticGroupKey(analysis, files)
+	current := make(map[string]struct{}, len(files))
+	for _, file := range files {
+		uri := s.documentURI(file.Name)
+		current[uri] = struct{}{}
 		out := make([]lspDiagnostic, 0)
 		for _, diagnostic := range analysis.diagnostics {
 			if lspPathKey(diagnostic.Span.File) != lspPathKey(file.Name) {
@@ -2583,7 +2587,48 @@ func (s *languageServer) publishDiagnostics(doc *lspDocument) {
 				Message:  diagnostic.Message,
 			})
 		}
-		s.writeErr = s.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": uri, "version": openDoc.version, "diagnostics": out}})
+		params := map[string]any{"uri": uri, "diagnostics": out}
+		if openDoc := s.documents[uri]; openDoc != nil {
+			params["version"] = openDoc.version
+		}
+		s.writeErr = s.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": params})
+	}
+	if groupKey == "" {
+		return
+	}
+	if s.diagnosticSets == nil {
+		s.diagnosticSets = make(map[string]map[string]struct{})
+	}
+	for uri := range s.diagnosticSets[groupKey] {
+		if _, remains := current[uri]; !remains {
+			s.writeErr = s.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": uri, "diagnostics": []lspDiagnostic{}}})
+		}
+	}
+	s.diagnosticSets[groupKey] = current
+}
+
+func lspDiagnosticGroupKey(analysis *lspAnalysis, files []*source.File) string {
+	if analysis == nil || len(files) == 0 {
+		return ""
+	}
+	if analysis.projectRoot != "" {
+		module := ""
+		if analysis.program != nil {
+			module = analysis.program.Module
+		}
+		return "module:" + lspPathKey(filepath.Dir(analysis.projectRoot)) + ":" + module
+	}
+	module := ""
+	if analysis.program != nil {
+		module = analysis.program.Module
+	}
+	return "module:" + lspPathKey(filepath.Dir(files[0].Name)) + ":" + module
+}
+
+func (s *languageServer) clearDiagnosticsURI(uri string) {
+	s.writeErr = s.write(map[string]any{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": map[string]any{"uri": uri, "diagnostics": []lspDiagnostic{}}})
+	for _, set := range s.diagnosticSets {
+		delete(set, uri)
 	}
 }
 

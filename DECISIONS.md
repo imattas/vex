@@ -1017,11 +1017,11 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 
 ## D-0122 — Bound imported-module LSP navigation to on-disk project graphs
 
-- **Status:** Implemented for definition and references over complete, resolved local-import graphs represented by on-disk contents.
+- **Status:** Baseline implementation; superseded for dirty buffers, imported rename and graph diagnostics by D-0171 and D-0173.
 - **Context:** Same-directory LSP analysis could not navigate from an importing module into a nested imported module, despite the compiler's project loader already resolving that graph. Reusing that loader must not silently discard same-directory sibling files or override unsaved editor buffers.
-- **Decision:** Try bounded project loading for candidate source and project entry paths. Use the project analysis only when the requested file is included, the project loads without diagnostics, no loaded open buffer differs from disk, and all `.vx` siblings in loaded module directories are represented. Otherwise retain same-directory overlay analysis. Resolve declaration ranges from source names where semantic symbols have been mangled. Keep rename and workspace diagnostics limited to their existing scope.
+- **Decision:** Initially, try bounded project loading for candidate source and project entry paths only when the requested file is included, the project loads without diagnostics, no loaded open buffer differs from disk, and all `.vx` siblings in loaded module directories are represented. Otherwise retain same-directory analysis. Resolve declaration ranges from source names where semantic symbols have been mangled. D-0171 later added overlays and imported rename; D-0173 later extended diagnostics to every source in a loaded graph.
 - **Verification:** LSP tests navigate from an importer to an imported function and return references at the imported declaration and calls in both modules. Existing same-directory open-buffer, sibling and module-boundary tests remain. The focused `go test ./cmd/vex -count=1` passes.
-- **Limit:** Imported buffers with unsaved text and project graphs exceeding loader limits do not participate in cross-import navigation; no cross-import rename or imported workspace diagnostics are implemented.
+- **Limit:** This baseline alone did not include unsaved imported buffers, cross-import rename, or imported diagnostics. Incomplete graphs still use same-directory fallback; project files beyond loader limits remain outside cross-import analysis.
 
 ## D-0123 — Pattern forms inside named enum-payload fields
 
@@ -1397,8 +1397,8 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 - **Status:** Implemented for the current bounded local-project loader.
 - **Context:** Imported-module navigation and diagnostics fell back to isolated or on-disk analysis whenever any imported source had unsaved edits, so editor results could disagree with the visible buffers.
 - **Decision:** Allow project loading to accept filesystem-path-keyed byte overlays. For source files in the loaded module graph, an overlay replaces disk contents and is subject to the same file-count and total-byte limits. LSP analysis supplies all currently open file buffers as overlays; unopened files remain disk-backed. Symlink checks, module graph resolution, and bounded loading remain in the existing loader.
-- **Consequences:** Imported-project diagnostics, definition, references and rename can use one consistent unsaved local import graph. Rename validation reloads the same graph with the proposed edits. The loader does not include arbitrary open files outside the reachable graph, and failed/incomplete project loads retain the existing same-directory fallback.
-- **Verification:** Session overlay tests, imported-module LSP diagnostics and rename with a dirty buffer, existing imported definition/reference tests, and full Go tests/vet.
+- **Consequences:** Imported-project diagnostics, definition, references and rename can use one consistent unsaved local import graph. Rename validation reloads the same graph with the proposed edits. Diagnostics are published for every source in the loaded graph, including unopened files; arbitrary files outside the reachable graph are not included. Failed/incomplete project loads retain the existing same-directory fallback.
+- **Verification:** Session overlay tests, imported-module LSP diagnostics for dirty and unopened files, cross-module rename with a dirty buffer, existing imported definition/reference tests, and full Go tests/vet.
 
 ## D-0172 — Dispatch cancellable LSP requests on bounded workers
 
@@ -1407,3 +1407,11 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 - **Decision:** Dispatch document requests on a bounded worker pool, snapshot open documents at request receipt, serialize protocol writes, and keep notifications/cancellation processing on the input loop. Track request IDs and return JSON-RPC `-32800` (`RequestCancelled`) for canceled requests. Limit in-flight requests and active workers. On shutdown/exit, stop and join workers.
 - **Consequences:** Cancellation is observed while a request is queued or after its current compiler/frontend operation returns. Lexer/parser/type-check operations are not yet context-interruptible; canceled results are discarded, but CPU work in a synchronous frontend pass can continue to its boundary. This is not cancellation support for Vex tasks or standard-library I/O.
 - **Verification:** Protocol transcript regression cancels a confirmed in-flight request; request response IDs remain correct with out-of-order workers; targeted race-detector and full Go tests/vet cover concurrent dispatch and writes.
+
+## D-0173 — Publish diagnostics for every file in the loaded LSP graph
+
+- **Status:** Implemented for bounded same-module and imported local-project analyses.
+- **Context:** Diagnostics were computed for project graph sources but sent only for open documents, leaving errors in unopened imported or sibling files invisible.
+- **Decision:** Publish one `textDocument/publishDiagnostics` notification per analyzed source file. Include the document version only when that URI has an open buffer. On close, refresh the closed file from disk when a remaining open document can load it in the same bounded graph; otherwise clear the URI. Keep project file/byte limits and same-directory fallback.
+- **Consequences:** Opening or changing a document may publish diagnostics for unopened files in its loaded module graph. This does not scan unrelated workspace directories or packages outside that graph.
+- **Verification:** LSP tests cover an unopened imported file receiving a disk-based diagnostic without a version, dirty open-buffer overlays, sibling diagnostics, and disk-backed diagnostics refreshed after close.
