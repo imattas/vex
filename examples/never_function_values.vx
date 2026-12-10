@@ -1,0 +1,15 @@
+module never_function_values
+fn invoke<T>(function: fn() -> T) -> T {
+    return function()
+}
+fn use_closure() -> i32 {
+    let terminate: fn() -> never = fn() -> never {
+        loop {}
+    }
+    return terminate()
+}
+fn use_generic() -> i32 {
+    return invoke::<never>(fn() -> never {
+        loop {}
+    })
+}

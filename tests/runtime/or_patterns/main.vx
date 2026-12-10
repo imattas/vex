@@ -1,0 +1,86 @@
+module main
+import "std/io"
+enum Color {
+    Red,
+    Blue,
+    Green,
+}
+enum Number {
+    Whole(i32),
+    Count(i32),
+    Empty,
+}
+fn statement_guard() -> bool {
+    io.println("statement guard")
+    return false
+}
+fn expression_guard() -> bool {
+    io.println("expression guard")
+    return false
+}
+fn guarded_statement(color: Color) {
+    match color {
+        Color.Red | Color.Red if statement_guard() => {
+            io.println("matched")
+        }
+        _ => {
+            io.println("fallback")
+        }
+    }
+}
+fn guarded_expression(color: Color) -> i32 {
+    return match color {
+        Color.Blue | Color.Blue if expression_guard() => 8
+        _ => 9
+    }
+}
+fn score_expression(color: Color) -> i32 {
+    return match color {
+        Color.Red | Color.Blue => 1
+        Color.Green => 2
+    }
+}
+fn score_statement(color: Color) -> i32 {
+    match color {
+        Color.Red | Color.Blue => {
+            return 3
+        }
+        Color.Green => {
+            return 4
+        }
+    }
+}
+fn value_expression(number: Number) -> i32 {
+    return match number {
+        Number.Whole(value) | Number.Count(value) if value > 0 => value
+        Number.Whole(_) | Number.Count(_) => 0
+        Number.Empty => 0
+    }
+}
+fn value_statement(number: Number) -> i32 {
+    match number {
+        Number.Whole(value) | Number.Count(value) => {
+            return value
+        }
+        Number.Empty => {
+            return 0
+        }
+    }
+}
+fn main() {
+    io.println(score_expression(Color.Red))
+    io.println(score_expression(Color.Blue))
+    io.println(score_expression(Color.Green))
+    io.println(score_statement(Color.Red))
+    io.println(score_statement(Color.Blue))
+    io.println(score_statement(Color.Green))
+    io.println(value_expression(Number.Whole(17)))
+    io.println(value_expression(Number.Count(23)))
+    io.println(value_expression(Number.Count(-1)))
+    io.println(value_expression(Number.Empty))
+    io.println(value_statement(Number.Whole(17)))
+    io.println(value_statement(Number.Count(23)))
+    io.println(value_statement(Number.Empty))
+    guarded_statement(Color.Red)
+    io.println(guarded_expression(Color.Blue))
+}

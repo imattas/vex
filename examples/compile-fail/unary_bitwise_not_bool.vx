@@ -1,0 +1,4 @@
+module unary_bitwise_not_bool
+fn invalid() -> bool {
+    return ~true
+}

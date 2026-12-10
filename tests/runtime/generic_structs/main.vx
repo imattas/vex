@@ -1,0 +1,16 @@
+module generic_structs
+import "std/io"
+import "std/testing"
+struct Box<T> {
+    value: T,
+}
+fn main() {
+    let held = Box::<str> {
+        value: f"held={42}",
+    }
+    for index in 0..20 {
+        let scratch = f"scratch={index}"
+    }
+    testing.assert(held.value == "held=42")
+    io.println(held.value)
+}

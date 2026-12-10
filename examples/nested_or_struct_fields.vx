@@ -1,0 +1,31 @@
+module nested_or_struct_fields
+import "std/io"
+struct Inner {
+    value: i32,
+    active: bool,
+}
+struct Outer {
+    inner: Inner,
+}
+fn read(input: Outer) -> i32 {
+    return match input {
+        Outer {
+            inner: Inner {
+                value: number,
+                active: false,
+            } | Inner {
+                value: number,
+                active: true,
+            }
+        } => number
+    }
+}
+fn main() {
+    let item = Outer {
+        inner: Inner {
+            value: 42,
+            active: true,
+        },
+    }
+    io.println(read(item))
+}

@@ -1,0 +1,5 @@
+module overflow
+import "std/io"
+fn main() {
+    io.println(2147483647i32 + 1i32)
+}

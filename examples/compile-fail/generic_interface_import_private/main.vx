@@ -1,0 +1,6 @@
+module app
+import "display" as d
+fn render<T: d.Display>(value: ref T) -> str {
+    return value.display()
+}
+fn main() {}

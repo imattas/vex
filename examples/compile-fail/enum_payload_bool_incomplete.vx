@@ -1,0 +1,14 @@
+module enum_payload_bool_incomplete
+enum Maybe {
+    None,
+    Pair(bool, bool),
+}
+fn invalid(value: Maybe) -> i32 {
+    return match value {
+        Maybe.None => 0,
+        Maybe.Pair(false, false) => 1,
+        Maybe.Pair(false, true) => 2,
+        Maybe.Pair(true, false) => 3,
+        // Missing Maybe.Pair(true, true).
+    }
+}

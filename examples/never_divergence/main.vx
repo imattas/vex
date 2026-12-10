@@ -1,0 +1,38 @@
+module main
+fn stop() -> never {
+    loop {}
+}
+fn take(value: i32) -> i32 {
+    return value
+}
+struct Box {
+    value: i32,
+}
+enum Choice {
+    Empty,
+    Data(i32),
+}
+fn diverging_argument() -> i32 {
+    return take(stop())
+}
+fn diverging_branch(flag: bool) -> i32 {
+    return if flag {
+        stop()
+    } else {
+        3
+    }
+}
+fn diverging_aggregate() -> Box {
+    return Box {
+        value: stop(),
+    }
+}
+fn diverging_enum_payload() -> Choice {
+    return Choice.Data(stop())
+}
+fn short_circuit() -> bool {
+    return false && stop()
+}
+fn main() {
+    stop()
+}

@@ -1,0 +1,37 @@
+module field_references
+import "std/io"
+struct Inner {
+    value: i32,
+}
+struct Box {
+    inner: Inner,
+}
+struct Holder {
+    value: ref mut i32,
+}
+fn make_holder() -> Holder {
+    var owner = Box {
+        inner: Inner {
+            value: 40,
+        },
+    }
+    return Holder {
+        value: ref mut owner.inner.value,
+    }
+}
+fn make_reference(owner: ref mut Box) -> ref mut i32 {
+    return ref mut owner.inner.value
+}
+fn main() {
+    var holder = make_holder()
+    *holder.value += 2
+    io.println(*holder.value)
+    var owner = Box {
+        inner: Inner {
+            value: 3,
+        },
+    }
+    let field = make_reference(ref mut owner)
+    *field += 4
+    io.println(*field)
+}

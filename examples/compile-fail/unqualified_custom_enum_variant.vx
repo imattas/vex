@@ -1,0 +1,27 @@
+module unqualified_custom_enum_variant
+enum Message {
+    Empty,
+    Text(str),
+}
+enum Box<T> {
+    Value(T),
+    Empty,
+}
+fn invalid_constructor() -> Message {
+    return Text("missing qualifier")
+}
+fn invalid_pattern(message: Message) -> str {
+    return match message {
+        Empty => "empty",
+        Message.Text(text) => text,
+    }
+}
+fn invalid_generic_constructor() -> Box<i32> {
+    return Value(9)
+}
+fn invalid_generic_pattern(value: Box<i32>) -> i32 {
+    return match value {
+        Value(number) => number,
+        Box.Empty => 0,
+    }
+}

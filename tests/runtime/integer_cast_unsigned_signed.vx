@@ -1,0 +1,5 @@
+module integer_cast_unsigned_signed
+fn main() {
+    let large: u8 = 255
+    let invalid: i8 = large as i8
+}

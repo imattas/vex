@@ -1,0 +1,5 @@
+module ref_mut_requires_mutable_binding
+fn invalid() {
+    let value: i32 = 1
+    let alias = ref mut value
+}

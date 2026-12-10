@@ -1,0 +1,5 @@
+module integer_cast_negative_unsigned
+fn main() {
+    let negative: i16 = -1
+    let invalid: u16 = negative as u16
+}

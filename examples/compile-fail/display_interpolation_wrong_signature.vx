@@ -1,0 +1,19 @@
+module display_interpolation_wrong_signature
+
+interface Display {
+    fn display(self: ref Self) -> str
+}
+
+struct Point {
+    x: i32
+}
+
+impl Point {
+    fn display(self: ref Point) -> i32 {
+        return 7
+    }
+}
+
+fn render(point: Point) -> str {
+    return f"value={point}"
+}

@@ -1,0 +1,11 @@
+module refutable_struct_binding
+
+struct Point {
+    x: i32
+    y: i32
+}
+
+fn invalid(point: Point) -> i32 {
+    let Point { x: 0, y: value } = point
+    return value
+}

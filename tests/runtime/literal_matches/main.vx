@@ -1,0 +1,48 @@
+module main
+import "std/io"
+fn describe_bool(value: bool) -> str {
+    return match value {
+        true => "enabled"
+        false => "disabled"
+    }
+}
+fn describe_number(value: i32) -> str {
+    return match value {
+        -1 => "negative one"
+        42 => "answer"
+        _ => "other"
+    }
+}
+fn describe_float(value: f64) -> i32 {
+    return match value {
+        -1.5f64 => 15
+        _ => 0
+    }
+}
+fn describe_char(value: char) -> i32 {
+    return match value {
+        'x' => 24
+        _ => 0
+    }
+}
+fn report_bool(value: bool) {
+    match value {
+        true => {
+            io.println("statement true")
+        }
+        false => {
+            io.println("statement false")
+        }
+    }
+}
+fn main() {
+    report_bool(true)
+    report_bool(false)
+    io.println(describe_bool(true))
+    io.println(describe_bool(false))
+    io.println(describe_number(-1))
+    io.println(describe_number(42))
+    io.println(describe_number(7))
+    io.println(describe_float(-1.5f64))
+    io.println(describe_char('x'))
+}

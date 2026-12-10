@@ -1,0 +1,6 @@
+module bitwise_not
+import "std/io"
+fn main() {
+    io.println(~0)
+    io.println(~(5 & 3))
+}

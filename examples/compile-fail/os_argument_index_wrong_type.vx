@@ -1,0 +1,5 @@
+module os_argument_index_wrong_type
+import "std/os"
+fn invalid() {
+    let argument = os.argument(1i32)
+}

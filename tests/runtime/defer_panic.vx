@@ -1,0 +1,15 @@
+module defer_panic
+import "std/io"
+fn report(message: str) {
+    let formatted = f"cleanup: {message}"
+    io.println(formatted)
+}
+fn access(index: i32) {
+    defer report("inner cleanup")
+    let values = [41]
+    let value = values[index]
+}
+fn main() {
+    defer report("outer cleanup")
+    access(1)
+}

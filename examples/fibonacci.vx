@@ -1,0 +1,17 @@
+module fibonacci
+import "std/io"
+fn fibonacci(n: i32) -> i32 {
+    var previous: i32 = 0
+    var current: i32 = 1
+    var index: i32 = 0
+    while index < n {
+        let next: i32 = previous + current
+        previous = current
+        current = next
+        index += 1
+    }
+    return previous
+}
+fn main() {
+    io.println(fibonacci(10))
+}

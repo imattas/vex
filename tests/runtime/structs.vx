@@ -1,0 +1,59 @@
+module main
+import "std/io"
+struct Point {
+    x: i32,
+    y: i32,
+}
+struct Shape {
+    point: Point,
+    scale: i32,
+}
+fn identity(point: Point) -> Point {
+    return point
+}
+fn matched_x(point: Point) -> i32 {
+    return match point {
+        Point {
+            x: x,
+            y: _,
+        } => x
+    }
+}
+fn matched_sum(point: Point) -> i32 {
+    match point {
+        Point {
+            y: y,
+            x: x,
+        } => {
+            return x + y
+        }
+    }
+}
+fn main() {
+    var shape = Shape {
+        scale: 2,
+        point: identity(Point {
+            y: 22,
+            x: 20,
+        }),
+    }
+    io.println(shape.point.x + shape.point.y)
+    io.println(shape.scale)
+    shape.point.x += 5
+    shape.point.y = 25
+    io.println(shape.point.x + shape.point.y)
+    var point = Point {
+        x: 20,
+        y: 22,
+    }
+    point.x += 5
+    io.println(point.x + point.y)
+    io.println(matched_x(Point {
+        x: 30,
+        y: 12,
+    }))
+    io.println(matched_sum(Point {
+        y: 12,
+        x: 30,
+    }))
+}

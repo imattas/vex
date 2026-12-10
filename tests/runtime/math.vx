@@ -1,0 +1,30 @@
+module math_runtime
+import "std/io"
+import "std/math"
+fn print_checked(value: Option<i8>) {
+    match value {
+        Some(number) => {
+            io.println(number)
+        },
+        None => {
+            io.println("overflow")
+        },
+    }
+}
+fn main() {
+    io.println(math.wrapping_add(127i8, 1i8))
+    print_checked(math.checked_add(127i8, 1i8))
+    print_checked(math.checked_add(40i8, 2i8))
+    io.println(math.saturating_add(127i8, 1i8))
+    io.println(math.wrapping_sub(-128i8, 1i8))
+    io.println(math.saturating_sub(-128i8, 1i8))
+    io.println(math.wrapping_mul(20i8, 20i8))
+    io.println(math.saturating_mul(20i8, 20i8))
+    io.println(math.saturating_add(250u8, 10u8))
+    print_checked(math.checked_sub(-128i8, 1i8))
+    print_checked(math.checked_mul(20i8, 20i8))
+    print_checked(math.checked_mul(3i8, 4i8))
+    io.println(math.wrapping_add(250u8, 10u8))
+    io.println(math.saturating_sub(0u8, 1u8))
+    io.println(math.saturating_mul(20u8, 20u8))
+}

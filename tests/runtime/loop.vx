@@ -1,0 +1,12 @@
+module loop_fixture
+import "std/io"
+fn main() {
+    var count: i32 = 0
+    loop {
+        count += 1
+        if count == 5 {
+            break
+        }
+    }
+    io.println(count)
+}

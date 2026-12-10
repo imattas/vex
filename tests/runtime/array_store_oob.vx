@@ -1,0 +1,8 @@
+module array_store_oob
+fn set_at(index: i32) {
+    var values = [10i32, 20i32]
+    values[index] = 30i32
+}
+fn main() {
+    set_at(2i32)
+}

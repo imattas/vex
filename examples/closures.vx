@@ -1,0 +1,9 @@
+module closures_example
+import "std/io"
+fn main() {
+    let greeting = "hello"
+    let greet: fn(str) -> str = fn(name) -> str {
+        return f"{greeting}, {name}"
+    }
+    io.println(greet("Vex"))
+}

@@ -1,0 +1,11 @@
+module main
+enum Shade {
+    Day,
+    Night,
+}
+fn classify(value: (Shade, bool)) -> i32 {
+    return match value {
+        (Shade.Day, _) => 0,
+    }
+}
+fn main() {}

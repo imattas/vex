@@ -1,0 +1,14 @@
+module generic_struct_missing_field_in_generic_function
+
+struct Pair<T, U> {
+    left: T,
+    right: U,
+}
+
+fn pair<T, U>(left: T) -> Pair<T, U> {
+    return Pair::<T, U> {
+        left: left,
+    }
+}
+
+fn main() {}

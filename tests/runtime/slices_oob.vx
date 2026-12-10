@@ -1,0 +1,8 @@
+module slices_oob
+fn at(items: [] i32, index: i32) -> i32 {
+    return items[index]
+}
+fn main() {
+    let values: [2] i32 = [10, 20]
+    at(values[..], 2)
+}

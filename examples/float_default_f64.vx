@@ -1,0 +1,9 @@
+module float_default_f64
+import "std/io"
+fn inferred_value() -> f64 {
+    let value = 1.25 + 1e-999
+    return value
+}
+fn main() {
+    io.println(inferred_value())
+}

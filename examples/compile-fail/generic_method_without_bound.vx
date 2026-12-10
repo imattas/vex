@@ -1,0 +1,13 @@
+module generic_method_without_bound
+struct Cat {}
+impl Cat {
+    pub fn display(self: ref Cat) -> str {
+        return "cat"
+    }
+}
+fn render<T>(value: ref T) -> str {
+    return value.display()
+}
+fn use(cat: ref Cat) -> str {
+    return render::<Cat>(cat)
+}

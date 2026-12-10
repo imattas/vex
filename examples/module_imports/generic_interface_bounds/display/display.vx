@@ -1,0 +1,4 @@
+module display
+pub interface Display {
+    fn display(self: ref Self) -> str
+}

@@ -1,0 +1,15 @@
+module tuple_bindings
+import "std/io"
+fn sum(pair: (i32, (i32, bool))) -> i32 {
+    let (left, (right, _)) = pair
+    return left + right
+}
+fn incrementFirst(pair: (i32, i32)) -> i32 {
+    var (first, second) = pair
+    first += 1
+    return first + second
+}
+fn main() {
+    io.println(sum((10, (20, true))))
+    io.println(incrementFirst((4, 5)))
+}

@@ -1,0 +1,15 @@
+module colors
+pub enum Color {
+    Red,
+    Green,
+}
+pub fn code(color: Color) -> i32 {
+    match color {
+        Color.Red => {
+            return 1
+        },
+        Color.Green => {
+            return 2
+        },
+    }
+}

@@ -1,0 +1,10 @@
+module propagation_closures
+fn source() -> Result<i32, str> {
+    return Ok(7)
+}
+fn make_reader() -> fn() -> Result<i32, str> {
+    return fn() -> Result<i32, str> {
+        let value = source()?
+        return Ok(value)
+    }
+}

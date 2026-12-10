@@ -1,0 +1,46 @@
+module named_enum_fields
+import "std/io"
+enum Message {
+    Empty,
+    Record {
+        code: i32,
+        text: str,
+        value: ref i32,
+    },
+}
+fn make_value() -> ref i32 {
+    var number: i32 = 41
+    return &number
+}
+fn display(message: Message) -> str {
+    return match message {
+        Message.Empty => "empty",
+        Message.Record {
+            value: number,
+            code: _,
+            text: text,
+        } => text,
+    }
+}
+fn main() {
+    let item = Message.Record {
+        text: "named",
+        value: make_value(),
+        code: 7,
+    }
+    match item {
+        Message.Empty => {
+            io.println("empty")
+        },
+        Message.Record {
+            code: code,
+            text: text,
+            value: number,
+        } => {
+            io.println(text)
+            io.println(code)
+            io.println(*number)
+        },
+    }
+    io.println(display(item))
+}

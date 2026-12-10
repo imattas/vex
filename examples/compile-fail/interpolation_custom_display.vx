@@ -1,0 +1,7 @@
+module interpolation_custom_display
+struct Point {
+    x: i32,
+}
+fn render(point: Point) -> str {
+    return f"point={point}"
+}

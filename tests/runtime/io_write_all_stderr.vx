@@ -1,0 +1,13 @@
+module io_write_all_stderr
+import "std/io"
+fn main() -> i32 {
+    let result = io.write_all_stderr("error stream\n")
+    match result {
+        Ok => {
+            return 0
+        }
+        Err(_) => {
+            return 1
+        }
+    }
+}

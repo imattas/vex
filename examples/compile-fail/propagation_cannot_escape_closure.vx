@@ -1,0 +1,11 @@
+module propagation_cannot_escape_closure
+fn source() -> Result<i32, str> {
+    return Err("failed")
+}
+fn outer() -> Option<i32> {
+    let callback: fn() -> i32 = fn() -> i32 {
+        let value = source()?
+        return value
+    }
+    return Some(callback())
+}

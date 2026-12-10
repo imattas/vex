@@ -1,0 +1,25 @@
+module slices_gc
+import "std/io"
+fn make() -> ref i32 {
+    var value: i32 = 42
+    return &value
+}
+fn make_slice() -> [] ref i32 {
+    let first = make()
+    let second = make()
+    let values = [first, second]
+    return values[0..2]
+}
+fn read_after_alloc(items: [] ref i32) -> i32 {
+    let view = items[0..1]
+    var count: i32 = 0
+    while count < 30000 {
+        let temporary = make()
+        count += 1
+    }
+    return *view[0]
+}
+fn main() {
+    let values = make_slice()
+    io.println(read_after_alloc(values))
+}

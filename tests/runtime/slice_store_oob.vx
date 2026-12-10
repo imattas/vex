@@ -1,0 +1,8 @@
+module slice_store_oob
+fn set(items: [] mut i32) {
+    items[2] = 9
+}
+fn main() {
+    var values: [1] i32 = [3]
+    set(values[..])
+}

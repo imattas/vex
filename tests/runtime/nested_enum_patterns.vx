@@ -1,0 +1,20 @@
+module nested_enum_patterns
+import "std/io"
+fn classify(value: Option<Option<bool>>) -> i32 {
+    return match value {
+        None => 0,
+        Some(None) => 1,
+        Some(Some(false)) => 2,
+        Some(Some(true)) => 3,
+    }
+}
+fn unwrap(value: Option<Option<i32>>) -> i32 {
+    return match value {
+        Some(Some(payload)) => payload,
+        _ => 0,
+    }
+}
+fn main() {
+    io.println(classify(Some(Some(true))))
+    io.println(unwrap(Some(Some(42))))
+}

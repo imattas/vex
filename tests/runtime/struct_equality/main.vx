@@ -1,0 +1,76 @@
+module main
+import "std/io"
+struct Pair {
+    value: i32,
+    text: str,
+    flags: [2] bool,
+}
+struct Holder {
+    pair: Pair,
+}
+enum Event {
+    Empty,
+    Item(Holder),
+}
+fn show_equal(left: Pair, right: Pair) {
+    if left == right {
+        io.println("equal")
+    } else {
+        io.println("different")
+    }
+}
+fn show_holder_equal(left: Holder, right: Holder) {
+    if left == right {
+        io.println("holder equal")
+    } else {
+        io.println("holder different")
+    }
+}
+fn show_event_equal(left: Event, right: Event) {
+    if left == right {
+        io.println("event equal")
+    } else {
+        io.println("event different")
+    }
+}
+fn main() {
+    let first = Pair {
+        value: 7,
+        text: "same",
+        flags: [true, false],
+    }
+    let same = Pair {
+        value: 7,
+        text: "same",
+        flags: [true, false],
+    }
+    show_equal(first, same)
+    show_equal(first, Pair {
+        value: 7,
+        text: "other",
+        flags: [true, false],
+    })
+    show_equal(first, Pair {
+        value: 8,
+        text: "same",
+        flags: [true, false],
+    })
+    show_equal(first, Pair {
+        value: 7,
+        text: "same",
+        flags: [false, true],
+    })
+    show_holder_equal(Holder {
+        pair: first,
+    }, Holder {
+        pair: same,
+    })
+    show_event_equal(Event.Item(Holder {
+        pair: first,
+    }), Event.Item(Holder {
+        pair: same,
+    }))
+    show_event_equal(Event.Empty, Event.Item(Holder {
+        pair: same,
+    }))
+}

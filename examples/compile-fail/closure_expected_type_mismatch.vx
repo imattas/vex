@@ -1,0 +1,6 @@
+module closure_expected_type_mismatch
+fn main() {
+    let convert: fn(bool) -> i32 = fn(value: i32) -> i32 {
+        return value
+    }
+}

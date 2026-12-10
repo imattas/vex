@@ -1,0 +1,14 @@
+module named_enum_payload_wrong_literal
+enum Message {
+    Record {
+        enabled: bool,
+    },
+}
+fn choose_value(message: Message) -> bool {
+    return match message {
+        Message.Record {
+            enabled: 7
+        } => true,
+        _ => false,
+    }
+}

@@ -1,0 +1,20 @@
+module app
+import "display" as d
+import "helper" as h
+struct Cat {}
+impl Cat {
+    pub fn display(self: ref Cat) -> str {
+        return "ok"
+    }
+    pub fn render<T: d.Display>(self: ref Cat, value: ref T) -> str {
+        return value.display()
+    }
+}
+fn main() -> i32 {
+    let cat = Cat {}
+    if h.render::<Cat>(ref cat) == cat.render::<Cat>(ref cat) {
+        return 0
+    } else {
+        return 1
+    }
+}

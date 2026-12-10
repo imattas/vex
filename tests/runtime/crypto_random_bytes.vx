@@ -1,0 +1,14 @@
+module crypto_random_bytes
+import "std/crypto"
+import "std/io"
+fn main() {
+    var bytes: [16] byte = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    match crypto.random_bytes(bytes[..]) {
+        Ok => {
+            io.println("random ok")
+        }
+        Err(_) => {
+            io.println("random error")
+        }
+    }
+}

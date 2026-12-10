@@ -1,0 +1,4 @@
+module main_result_ok
+fn main() -> Result<void, str> {
+    return Ok(())
+}

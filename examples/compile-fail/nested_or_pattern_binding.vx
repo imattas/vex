@@ -1,0 +1,7 @@
+module nested_or_pattern_binding
+fn value(input: Option<bool>) -> i32 {
+    return match input {
+        Some(false | payload) => 1,
+        _ => 0,
+    }
+}

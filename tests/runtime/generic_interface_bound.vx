@@ -1,0 +1,22 @@
+module generic_interface_bound
+import "std/io"
+interface Display {
+    fn display(self: ref Self) -> str
+}
+struct Cat {
+    pub name: str,
+}
+impl Cat {
+    pub fn display(self: ref Cat) -> str {
+        return self.name
+    }
+}
+fn render<T: Display>(value: ref T) -> str {
+    return value.display()
+}
+fn main() {
+    let cat = Cat {
+        name: "Miso",
+    }
+    io.println(render::<Cat>(ref cat))
+}

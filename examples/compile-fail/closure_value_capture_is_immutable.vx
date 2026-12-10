@@ -1,0 +1,7 @@
+module closure_value_capture_is_immutable
+fn main() {
+    var value: i32 = 1
+    let update: fn() -> void = fn() -> void {
+        value = 2
+    }
+}

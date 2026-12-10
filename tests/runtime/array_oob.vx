@@ -1,0 +1,8 @@
+module array_oob
+fn at(index: i32) -> i32 {
+    let values = [10i32, 20i32]
+    return values[index]
+}
+fn main() {
+    at(2i32)
+}

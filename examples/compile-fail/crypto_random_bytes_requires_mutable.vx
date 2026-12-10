@@ -1,0 +1,5 @@
+module crypto_random_bytes_requires_mutable
+import "std/crypto"
+fn fill(buffer: []byte) -> Result<void, i32> {
+    return crypto.random_bytes(buffer)
+}

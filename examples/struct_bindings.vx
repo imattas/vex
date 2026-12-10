@@ -1,0 +1,27 @@
+module struct_bindings
+
+struct Point {
+    coordinates: (i32, i32)
+    visible: bool
+}
+
+struct Record {
+    point: Point
+    label: str
+}
+
+fn horizontal(record: Record) -> i32 {
+    let Record { label: _, point: Point { coordinates: (x, _), visible: _ } } = record
+    return x
+}
+
+fn shift(record: Record) -> i32 {
+    var Record { label: _, point: Point { coordinates: (x, _), visible: _ } } = record
+    x += 1
+    return x
+}
+
+fn main() -> i32 {
+    let record = Record { point: Point { coordinates: (40, 2), visible: true }, label: "position" }
+    return horizontal(record) + shift(record)
+}

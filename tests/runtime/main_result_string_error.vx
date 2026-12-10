@@ -1,0 +1,4 @@
+module main_result_string_error
+fn main() -> Result<void, str> {
+    return Err("disk unavailable")
+}

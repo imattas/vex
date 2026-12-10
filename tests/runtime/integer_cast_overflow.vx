@@ -1,0 +1,4 @@
+module integer_cast_overflow
+fn main() {
+    let too_large: i8 = 255u16 as i8
+}

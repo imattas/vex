@@ -1,0 +1,50 @@
+module struct_field_literal_patterns
+import "std/io"
+struct Record {
+    enabled: bool,
+    value: i32,
+}
+fn read(input: Record) -> i32 {
+    return match input {
+        Record {
+            enabled: true,
+            value: payload,
+        } => payload,
+        Record {
+            enabled: false,
+            value: _,
+        } => 0,
+    }
+}
+fn statement(input: Record) -> i32 {
+    var result_value: i32 = -1
+    match input {
+        Record {
+            enabled: true,
+            value: payload,
+        } => {
+            result_value = payload
+        }
+        Record {
+            enabled: false,
+            value: _,
+        } => {
+            result_value = 0
+        }
+    }
+    return result_value
+}
+fn main() {
+    io.println(read(Record {
+        enabled: true,
+        value: 42,
+    }))
+    io.println(read(Record {
+        enabled: false,
+        value: 7,
+    }))
+    io.println(statement(Record {
+        enabled: true,
+        value: 7,
+    }))
+}

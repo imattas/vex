@@ -1,0 +1,21 @@
+module display_interpolation
+import "std/io"
+
+interface Display {
+    fn display(self: ref Self) -> str
+}
+
+struct Point {
+    x: i32
+}
+
+impl Point {
+    fn display(self: ref Point) -> str {
+        return f"Point({self.x})"
+    }
+}
+
+fn main() {
+    let point = Point { x: 7 }
+    io.println(f"value={point}")
+}

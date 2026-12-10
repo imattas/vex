@@ -1,0 +1,15 @@
+module app
+import "colors"
+import "std/io"
+fn main() {
+    let color: colors.Color = colors.Color.Green
+    io.println(colors.code(color))
+    match color {
+        colors.Color.Red => {
+            io.println(0)
+        },
+        colors.Color.Green => {
+            io.println(7)
+        },
+    }
+}

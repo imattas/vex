@@ -1,0 +1,18 @@
+module float_casts
+import "std/io"
+fn main() -> i32 {
+    let signed: i32 = 42.9 as i32
+    let signed_min: i8 = -128.0 as i8
+    let unsigned_min: u8 = 0.0 as u8
+    let unsigned: u8 = 255.0f32 as u8
+    let widened: f64 = signed as f64
+    let narrowed_float: f32 = 3.75 as f32
+    let integer_float: f64 = 42 as f64
+    io.println(signed)
+    io.println(unsigned)
+    io.println(widened as i32)
+    if narrowed_float == 3.75f32 && integer_float == 42.0 && signed_min == -128 && unsigned_min == 0 {
+        return 0
+    }
+    return 1
+}

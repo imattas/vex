@@ -1,0 +1,5 @@
+module io_write_all_stderr
+import "std/io"
+fn write_error(text: str) -> Result<void, i32> {
+    return io.write_all_stderr(text)
+}

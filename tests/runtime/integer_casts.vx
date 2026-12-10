@@ -1,0 +1,9 @@
+module integer_casts
+import "std/io"
+fn main() {
+    let small: i8 = 42 as i8
+    let wide: i64 = small as i64
+    let unsigned: u16 = wide as u16
+    let back: i32 = unsigned as i32
+    io.println(back)
+}

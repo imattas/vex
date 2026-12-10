@@ -1,0 +1,13 @@
+module shared_mutable_aliases
+import "std/io"
+fn add(value: ref mut i32, amount: i32) {
+    *value += amount
+}
+fn main() {
+    var count: i32 = 0
+    let first = ref mut count
+    let second = first
+    add(first, 2)
+    add(second, 3)
+    io.println(count)
+}

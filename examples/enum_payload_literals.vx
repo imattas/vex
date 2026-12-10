@@ -1,0 +1,27 @@
+module enum_payload_literals
+import "std/io"
+enum Maybe {
+    None,
+    Some(i32),
+    Flag(bool),
+    Pair(bool, bool),
+}
+fn describe(value: Maybe) -> i32 {
+    return match value {
+        Maybe.None => 0,
+        Maybe.Some(7) => 7,
+        Maybe.Some(other) => other,
+        Maybe.Flag(true) => 1,
+        Maybe.Flag(false) => 2,
+        Maybe.Pair(false, false) => 3,
+        Maybe.Pair(false, true) => 4,
+        Maybe.Pair(true, false) => 5,
+        Maybe.Pair(true, true) => 6,
+    }
+}
+fn main() {
+    io.println(describe(Maybe.Some(7)))
+    io.println(describe(Maybe.Some(12)))
+    io.println(describe(Maybe.Flag(false)))
+    io.println(describe(Maybe.Pair(true, false)))
+}

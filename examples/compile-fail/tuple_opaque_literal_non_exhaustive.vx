@@ -1,0 +1,8 @@
+module main
+fn classify(value: (bool, i32)) -> i32 {
+    return match value {
+        (true, 0) => 1,
+        (false, 0) => 0,
+    }
+}
+fn main() {}

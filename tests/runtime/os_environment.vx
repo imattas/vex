@@ -1,0 +1,46 @@
+module os_environment
+import "std/io"
+import "std/os"
+fn main() {
+    match os.environment(b"VEX_TEST_ENV") {
+        Some(value) => {
+            io.println(value[0])
+            io.println(value[2])
+        }
+        None => {
+            io.println("missing value")
+        }
+    }
+    match os.environment(b"VEX_TEST_EMPTY") {
+        Some(_) => {
+            io.println("empty present")
+        }
+        None => {
+            io.println("missing empty")
+        }
+    }
+    match os.environment(b"VEX_TEST_NOT_SET_92741") {
+        Some(_) => {
+            io.println("unexpected value")
+        }
+        None => {
+            io.println("not set")
+        }
+    }
+    match os.environment(b"A=B") {
+        Some(_) => {
+            io.println("invalid name accepted")
+        }
+        None => {
+            io.println("invalid name")
+        }
+    }
+    match os.environment(b"A\0B") {
+        Some(_) => {
+            io.println("NUL name accepted")
+        }
+        None => {
+            io.println("NUL name")
+        }
+    }
+}

@@ -1,0 +1,55 @@
+module main
+import "std/io"
+enum Event {
+    Number(i32),
+    Reference(ref i32),
+    Empty,
+}
+fn make_reference(value: i32) -> ref i32 {
+    var stored: i32 = value
+    return &stored
+}
+fn is_positive(value: ref i32) -> bool {
+    let temporary = make_reference(1)
+    return *value > 0
+}
+fn classify(value: Event) -> i32 {
+    match value {
+        Event.Number(number) if number > 0 => {
+            return number
+        }
+        Event.Number(_) => {
+            return 0
+        }
+        Event.Reference(value) if is_positive(value) => {
+            return *value
+        }
+        Event.Reference(_) => {
+            return -2
+        }
+        Event.Empty => {
+            return -1
+        }
+    }
+}
+fn score(value: Event) -> i32 {
+    return match value {
+        Event.Number(number) if number > 0 => number + 1
+        Event.Number(number) if number < 0 => number - 1
+        Event.Number(_) => 0
+        Event.Reference(value) if is_positive(value) => *value + 1
+        Event.Reference(_) => -2
+        Event.Empty => -1
+    }
+}
+fn main() {
+    io.println(classify(Event.Number(7)))
+    io.println(classify(Event.Number(-7)))
+    io.println(classify(Event.Empty))
+    io.println(classify(Event.Reference(make_reference(9))))
+    io.println(score(Event.Number(7)))
+    io.println(score(Event.Number(-7)))
+    io.println(score(Event.Number(0)))
+    io.println(score(Event.Empty))
+    io.println(score(Event.Reference(make_reference(-9))))
+}

@@ -1,0 +1,6 @@
+module main
+fn wider(value: i16) {}
+fn main() {
+    let value: byte = 255byte
+    wider(value)
+}

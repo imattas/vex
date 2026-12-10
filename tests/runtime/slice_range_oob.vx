@@ -1,0 +1,9 @@
+module slice_range_oob
+fn take(items: [] i32, end: i32) -> i32 {
+    let view = items[0..end]
+    return view[0]
+}
+fn main() {
+    let values: [2] i32 = [10, 20]
+    take(values[..], 3)
+}

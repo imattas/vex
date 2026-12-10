@@ -1,0 +1,5 @@
+module time_sleep_duration_wrong_type
+import "std/time"
+fn pause() -> Result<void, i32> {
+    return time.sleep(1u64)
+}

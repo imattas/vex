@@ -1,0 +1,24 @@
+module enums
+import "std/io"
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+fn to_int(color: Color) -> i32 {
+    match color {
+        Color.Red => {
+            return 1
+        },
+        Color.Green => {
+            return 2
+        },
+        Color.Blue => {
+            return 3
+        },
+    }
+}
+fn main() {
+    io.println(to_int(Color.Green))
+    io.println(to_int(Color.Blue))
+}

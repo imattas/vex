@@ -1,0 +1,15 @@
+module generic_structs
+import "std/io"
+struct Box<T> {
+    value: T,
+}
+fn main() {
+    let count = Box::<i32> {
+        value: 42
+    }
+    let label = Box::<str> {
+        value: "vex"
+    }
+    io.println(count.value)
+    io.println(label.value)
+}

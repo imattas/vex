@@ -1,0 +1,4 @@
+module float_cast_overflow
+fn main() {
+    let invalid: i8 = 128.0 as i8
+}

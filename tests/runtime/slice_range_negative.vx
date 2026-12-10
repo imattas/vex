@@ -1,0 +1,9 @@
+module slice_range_negative
+fn take(items: [] i32, start: i32) -> i32 {
+    let view = items[start..]
+    return view[0]
+}
+fn main() {
+    let values: [2] i32 = [10, 20]
+    take(values[..], -1)
+}

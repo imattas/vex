@@ -1,0 +1,6 @@
+module time_sleep
+import "std/time"
+fn pause_for_one_millisecond() -> Result<void, i32> {
+    return time.sleep_ns(1000000u64)
+}
+fn main() {}

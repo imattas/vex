@@ -1,0 +1,10 @@
+module indexed_assignments
+import "std/io"
+fn main() {
+    var values: [3] i32 = [1, 2, 3]
+    values[1] += values[0]
+    let view: [] mut i32 = values[..]
+    view[2] = view[1]
+    io.println(values[1])
+    io.println(values[2])
+}

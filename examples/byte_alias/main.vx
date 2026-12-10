@@ -1,0 +1,11 @@
+module main
+import "std/io"
+fn as_u8(value: byte) -> u8 {
+    return value
+}
+fn nested(value: Option<byte>) -> Option<u8> {
+    return value
+}
+fn main() {
+    io.println(as_u8(255byte))
+}

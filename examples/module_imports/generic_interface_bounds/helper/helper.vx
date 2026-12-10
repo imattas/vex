@@ -1,0 +1,5 @@
+module helper
+import "display" as d
+pub fn render<T: d.Display>(value: ref T) -> str {
+    return value.display()
+}

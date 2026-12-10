@@ -1,0 +1,8 @@
+/target/
+**/target/
+/bin/
+/.vex-tools/
+/vex
+/vex.exe
+*.test
+*.out

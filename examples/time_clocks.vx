@@ -1,0 +1,13 @@
+module time_clocks
+import "std/io"
+import "std/time"
+fn elapsed_sample() -> i64 {
+    let start = time.monotonic_ns()
+    let finish = time.monotonic_ns()
+    return finish - start
+}
+fn main() {
+    io.println(time.monotonic_ns())
+    io.println(time.wall_time_ns())
+    io.println(elapsed_sample())
+}

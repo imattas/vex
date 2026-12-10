@@ -1,0 +1,15 @@
+module main
+struct Point {
+    x: i32,
+}
+fn classify(value: (bool, i32, Point)) -> i32 {
+    return match value {
+        (true, _, Point {
+            x: _,
+        }) => 1,
+        (false, _, Point {
+            x: _,
+        }) => 0,
+    }
+}
+fn main() {}

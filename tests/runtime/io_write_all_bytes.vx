@@ -1,0 +1,22 @@
+module io_write_all_bytes
+import "std/io"
+fn main() {
+    var buffer: [6] byte = [0, 0, 0, 0, 0, 0]
+    match io.read_some(buffer[1..5]) {
+        Ok(count) => {
+            let first = f"{buffer[1]}"
+            if first != "255" {
+                io.println("input changed")
+            }
+            match io.write_all_bytes(buffer[1..count + 1]) {
+                Ok => {}
+                Err(_) => {
+                    io.println("write failed")
+                }
+            }
+        }
+        Err(_) => {
+            io.println("read failed")
+        }
+    }
+}

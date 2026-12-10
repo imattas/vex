@@ -1,0 +1,5 @@
+module math_mixed_integer_types
+import "std/math"
+fn invalid(left: i32, right: u32) -> i32 {
+    return math.wrapping_add(left, right)
+}

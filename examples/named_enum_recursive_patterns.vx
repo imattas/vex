@@ -1,0 +1,52 @@
+module named_enum_recursive_patterns
+struct Point {
+    x: i32,
+}
+enum Status {
+    Count(i32),
+    Off,
+}
+enum Message {
+    Record {
+        enabled: bool,
+        point: Point,
+        sample: (bool, Status),
+    },
+}
+fn is_enabled(message: Message) -> bool {
+    return match message {
+        Message.Record {
+            enabled: false | true,
+            point: Point {
+                x: 7,
+            },
+            sample: (true, Status.Count(count)),
+        } => count == 3,
+        _ => false,
+    }
+}
+fn classify(message: Message) -> i32 {
+    return match message {
+        Message.Record {
+            enabled: false,
+            point: _,
+            sample: _,
+        } => 0,
+        Message.Record {
+            enabled: true,
+            point: _,
+            sample: (true, Status.Off),
+        } => 1,
+        Message.Record {
+            enabled: true,
+            point: _,
+            sample: (true, Status.Count(_)),
+        } => 2,
+        Message.Record {
+            enabled: true,
+            point: _,
+            sample: (false, _),
+        } => 3,
+    }
+}
+fn main() {}

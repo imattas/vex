@@ -1,0 +1,12 @@
+module println_primitives
+import "std/io"
+fn main() {
+    io.println("text")
+    io.println(42u128)
+    io.println(true)
+    io.println(false)
+    io.println('é')
+    io.println('🙂')
+    io.println(1.25f32)
+    io.println(-2.5)
+}

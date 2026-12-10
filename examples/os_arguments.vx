@@ -1,0 +1,8 @@
+module os_arguments
+import "std/os"
+fn argument_count() -> u64 {
+    return os.argument_count()
+}
+fn argument_at(index: u64) -> Option<[] byte> {
+    return os.argument(index)
+}

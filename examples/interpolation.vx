@@ -1,0 +1,8 @@
+module interpolation
+import "std/io"
+fn main() {
+    let count: i32 = 3
+    let active: bool = true
+    let message = f"{{count}}={count}; active={active}"
+    io.println(message)
+}

@@ -1,0 +1,11 @@
+module testing_assert_failure
+import "std/io"
+import "std/testing"
+fn cleanup(message: str) {
+    let formatted = f"cleanup: {message}"
+    io.println(formatted)
+}
+fn main() {
+    defer cleanup("assertion")
+    testing.assert(false)
+}

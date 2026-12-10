@@ -1,0 +1,47 @@
+module main
+import "std/io"
+enum Message {
+    Empty,
+    Text(str),
+    Ref(ref i32),
+}
+fn make_value() -> ref i32 {
+    var value: i32 = 42
+    return &value
+}
+fn churn() {
+    let temporary = make_value()
+}
+fn keep_text(value: str) -> str {
+    churn()
+    return value
+}
+fn read_after_churn(value: ref i32) -> i32 {
+    churn()
+    return *value
+}
+fn label(message: Message) -> str {
+    return match message {
+        Message.Empty => "empty",
+        Message.Text(text) => keep_text(text),
+        Message.Ref(_) => "reference",
+    }
+}
+fn read_value(message: Message) -> i32 {
+    return match message {
+        Message.Empty => 0,
+        Message.Text(_) => 1,
+        Message.Ref(value) => read_after_churn(value),
+    }
+}
+fn main() {
+    var message = Message.Ref(make_value())
+    let escaped = &message
+    var count: i32 = 0
+    while count < 500 {
+        churn()
+        count += 1
+    }
+    io.println(label(Message.Text("payload")))
+    io.println(read_value(*escaped))
+}

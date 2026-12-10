@@ -1,0 +1,17 @@
+module float_arithmetic
+fn main() -> i32 {
+    let a: f64 = 1.25
+    let b: f64 = 2.0
+    let sum: f64 = a + b
+    let difference: f64 = sum - 0.25
+    let product: f64 = difference * 2.0
+    let quotient: f64 = product / 3.0
+    let remainder: f64 = 5.5 % 2.0
+    let narrow: f32 = 1.5f32 * 2.0f32
+    let exponent: f64 = 1.25e-2f64
+    let negative_zero: f64 = -0.0
+    if quotient == 2.0 && remainder == 1.5 && narrow == 3.0f32 && exponent == 0.0125 && negative_zero == 0.0 {
+        return 0
+    }
+    return 1
+}

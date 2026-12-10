@@ -1,0 +1,6 @@
+module float_cast_nan
+fn main() {
+    let zero: f64 = 0.0
+    let nan: f64 = zero / zero
+    let invalid: i32 = nan as i32
+}

@@ -1,0 +1,5 @@
+module main_result_missing_display
+struct Failure {}
+fn main() -> Result<void, Failure> {
+    return Err(Failure {})
+}

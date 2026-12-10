@@ -1,0 +1,3 @@
+module time_duration_sub_wrong_type
+import "std/time"
+fn bad() { let result = time.duration_sub(1u64, time.duration_ns(2u64)) }

@@ -1,0 +1,17 @@
+module match_guard_hir
+import "std/io"
+fn classify(value: bool, allowed: bool) -> i32 {
+    return match value {
+        true if allowed => {
+            let selected: i32 = 42
+            selected
+        }
+        true => 7
+        false => 0
+    }
+}
+fn main() {
+    io.println(classify(true, true))
+    io.println(classify(true, false))
+    io.println(classify(false, true))
+}

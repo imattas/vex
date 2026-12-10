@@ -1,0 +1,28 @@
+module nested_or_bindings
+import "std/io"
+enum Value {
+    Number(i32),
+    Other(i32),
+    Empty,
+}
+enum Outer {
+    Wrap(Value),
+    Empty,
+}
+fn unwrap(input: Outer) -> i32 {
+    return match input {
+        Outer.Wrap(Value.Number(payload) | Value.Other(payload)) => payload,
+        Outer.Wrap(Value.Empty) => 0,
+        Outer.Empty => -1,
+    }
+}
+fn tuple(input: (Value, bool)) -> i32 {
+    return match input {
+        (Value.Number(payload) | Value.Other(payload), false | true) => payload,
+        (Value.Empty, _) => 0,
+    }
+}
+fn main() {
+    io.println(unwrap(Outer.Wrap(Value.Other(42))))
+    io.println(tuple((Value.Number(7), false)))
+}

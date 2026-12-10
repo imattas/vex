@@ -1,0 +1,12 @@
+module byte_alias_runtime
+import "std/io"
+fn as_u8(value: byte) -> u8 {
+    return value
+}
+fn main() {
+    let value: byte = 255byte
+    let widened_representation: u8 = value
+    io.println(as_u8(widened_representation))
+    let bytes: [] byte = b"A\x00B"
+    io.println(bytes[1])
+}

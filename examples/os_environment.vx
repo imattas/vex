@@ -1,0 +1,11 @@
+module os_environment_example
+import "std/os"
+fn configured_value() -> Option<[] byte> {
+    return os.environment(b"SERVICE_ENDPOINT")
+}
+fn main() {
+    match configured_value() {
+        Some(bytes) => {}
+        None => {}
+    }
+}

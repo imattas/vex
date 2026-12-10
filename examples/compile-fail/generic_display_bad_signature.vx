@@ -1,0 +1,16 @@
+module generic_display_bad_signature
+interface Display {
+    fn display(self: ref Self) -> str
+}
+struct Cat {}
+impl Cat {
+    fn display(self: ref Cat) -> i32 {
+        return 1
+    }
+}
+fn render<T: Display>(value: ref T) -> str {
+    return value.display()
+}
+fn use(cat: ref Cat) -> str {
+    return render::<Cat>(cat)
+}

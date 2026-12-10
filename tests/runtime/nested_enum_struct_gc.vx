@@ -1,0 +1,30 @@
+module nested_enum_struct_gc
+import "std/io"
+struct Holder {
+    first: Option<str>,
+    second: Option<str>,
+}
+fn first_text(holder: ref Holder) -> str {
+    return match holder.first {
+        Some(text) => text,
+        None => "empty",
+    }
+}
+fn second_text(holder: ref Holder) -> str {
+    return match holder.second {
+        Some(text) => text,
+        None => "empty",
+    }
+}
+fn main() {
+    var holder = Holder {
+        first: Some(f"first-{42}"),
+        second: Some(f"second-{43}"),
+    }
+    let held = ref holder
+    for index in 0..20 {
+        let scratch = f"scratch-{index}"
+    }
+    io.println(first_text(held))
+    io.println(second_text(held))
+}

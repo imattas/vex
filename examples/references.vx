@@ -1,0 +1,14 @@
+module references_example
+import "std/io"
+struct Counter {
+    value: i32,
+}
+fn main() {
+    var counter = Counter {
+        value: 41,
+    }
+    let readOnly = ref counter.value
+    let writable = ref mut counter.value
+    *writable += 1
+    io.println(*readOnly)
+}

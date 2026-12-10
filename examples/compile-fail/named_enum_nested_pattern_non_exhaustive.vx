@@ -1,0 +1,17 @@
+module named_enum_nested_pattern_non_exhaustive
+enum Status {
+    Count(i32),
+    Off,
+}
+enum Envelope {
+    Packet {
+        item: (bool, Status),
+    },
+}
+fn read(input: Envelope) -> i32 {
+    return match input {
+        Envelope.Packet {
+            item: (true, Status.Off)
+        } => 1,
+    }
+}

@@ -1,0 +1,4 @@
+module time_duration_missing_import
+fn identity(value: time.Duration) -> time.Duration {
+    return value
+}

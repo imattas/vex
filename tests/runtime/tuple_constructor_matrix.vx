@@ -1,0 +1,20 @@
+module tuple_constructor_matrix_runtime
+import "std/io"
+enum Shade {
+    Day,
+    Night,
+}
+fn classify(value: (bool, Shade, Option < bool >)) -> i32 {
+    return match value {
+        (false, Shade.Day, None) => 0,
+        (false, Shade.Day, Some(false)) => 1,
+        (false, Shade.Day, Some(true)) => 2,
+        (false, Shade.Night, _) => 3,
+        (true, _, _) => 4,
+    }
+}
+fn main() {
+    io.println(classify((false, Shade.Day, Some(true))))
+    io.println(classify((false, Shade.Night, None)))
+    io.println(classify((true, Shade.Day, None)))
+}

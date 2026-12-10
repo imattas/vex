@@ -1,0 +1,62 @@
+module main
+import "std/io"
+fn make_value() -> ref i32 {
+    var value: i32 = 42
+    return &value
+}
+fn churn() {
+    let temporary = make_value()
+}
+fn choose(flag: bool, value: i32) -> i32 {
+    return if flag {
+        let next = value + 1
+        next
+    } else {
+        value - 1
+    }
+}
+fn choose_reference(flag: bool) -> ref i32 {
+    return if flag {
+        make_value()
+    } else {
+        make_value()
+    }
+}
+fn category(value: i32) -> str {
+    return if value < 0 {
+        "negative"
+    } else {
+        if value == 0 {
+            "zero"
+        } else {
+            "positive"
+        }
+    }
+}
+fn initialize(flag: bool) -> i32 {
+    var value: i32
+    let result = if flag {
+        value = 3
+        value
+    } else {
+        value = 4
+        value
+    }
+    return value + result
+}
+fn main() {
+    io.println(choose(true, 41))
+    io.println(choose(false, 42))
+    io.println(category(-1))
+    io.println(category(0))
+    io.println(category(1))
+    io.println(initialize(true))
+    io.println(initialize(false))
+    let selected = choose_reference(false)
+    var count: i32 = 0
+    while count < 500 {
+        churn()
+        count += 1
+    }
+    io.println(*selected)
+}

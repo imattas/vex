@@ -1,0 +1,9 @@
+module generic_call_missing_turbofish
+
+fn identity<T>(value: T) -> T {
+    return value
+}
+
+fn use() -> i32 {
+    return identity<i32>(42)
+}

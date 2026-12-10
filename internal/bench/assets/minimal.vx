@@ -1,0 +1,2 @@
+module bench_minimal
+fn main() {}

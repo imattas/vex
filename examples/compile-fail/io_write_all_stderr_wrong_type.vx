@@ -1,0 +1,3 @@
+module io_write_all_stderr_wrong_type
+import "std/io"
+fn write_error() { let result = io.write_all_stderr(42) }

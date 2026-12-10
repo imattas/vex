@@ -1,0 +1,14 @@
+module reference_mutation
+import "std/io"
+fn increment(value: ref mut i32) {
+    *value += 1
+}
+fn main() {
+    var count: i32 = 41
+    let first = ref mut count
+    let second = first
+    increment(second)
+    io.println(count)
+    *first = 43
+    io.println(*first)
+}

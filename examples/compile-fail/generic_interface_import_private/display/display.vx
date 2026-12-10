@@ -1,0 +1,4 @@
+module display
+interface Display {
+    fn display(self: ref Self) -> str
+}

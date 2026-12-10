@@ -1,0 +1,15 @@
+module generic_trailing_commas
+struct Pair<T, U,> {
+    left: T,
+    right: U,
+}
+fn pair<T, U,>(left: T, right: U) -> Pair<T, U,> {
+    return Pair::<T, U,> {
+        left: left,
+        right: right,
+    }
+}
+fn main() {
+    let pair_value: Pair<i32, str,> = pair::<i32, str,>(42, "vex")
+    let _ = pair_value
+}

@@ -1,0 +1,21 @@
+module generic_enum_variant_without_context
+enum Box<T> {
+    Value(T),
+    Empty,
+}
+enum Record<T> {
+    Item {
+        value: T
+    },
+}
+fn make<T>(value: T) {
+    let _ = Box.Value(value)
+}
+fn empty() {
+    let _ = Box.Empty
+}
+fn make_record<T>(value: T) {
+    let _ = Record.Item {
+        value: value
+    }
+}

@@ -1,0 +1,13 @@
+module struct_field_literal_pattern_non_exhaustive
+struct Record {
+    enabled: bool,
+    value: i32,
+}
+fn read(input: Record) -> i32 {
+    return match input {
+        Record {
+            enabled: true,
+            value: payload,
+        } => payload,
+    }
+}

@@ -1,0 +1,12 @@
+module type_aliases
+import "std/io"
+type Count = i32
+type Scalar = Count
+type Counts = [2] Scalar
+fn identity(value: Scalar) -> Count {
+    return value
+}
+fn main() {
+    let values: Counts = [1, 41]
+    io.println(identity(values[1] as Scalar) + 1)
+}

@@ -1,0 +1,5 @@
+module float_overflow
+
+fn invalid() -> f64 {
+    return 1e999f64
+}

@@ -1,0 +1,1029 @@
+#define _GNU_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <signal.h>
+#include <math.h>
+#include <float.h>
+#include <limits.h>
+#include <time.h>
+#include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <unistd.h>
+#include <sys/random.h>
+#include "runtime.h"
+
+#define VEX_RUNTIME_ABI_VERSION 10u
+#define VEXRT_INITIAL_THRESHOLD ((size_t)1024 * 1024)
+
+typedef struct VexObject {
+    struct VexObject *next;
+    struct VexObject *scan_next;
+    const VexDescriptor *descriptor;
+    size_t allocation_size;
+    uint8_t marked;
+    max_align_t payload_alignment;
+    unsigned char payload[];
+} VexObject;
+
+struct VexDeferEntry {
+    VexDeferEntry *previous;
+    VexDeferEntry *active_previous;
+    VexDeferEntry *running_previous;
+    void *payload;
+    VexDeferCallback callback;
+};
+
+typedef struct VexMutator {
+    struct VexMutator *next;
+    pthread_t thread;
+    VexRoot *roots;
+    VexDeferEntry *active_defers;
+    VexDeferEntry *running_defers;
+    int attached;
+    int parked;
+    int blocked;
+    int unwinding;
+} VexMutator;
+
+static VexObject *vex_objects;
+static size_t vex_heap_size;
+static size_t vex_next_collection = VEXRT_INITIAL_THRESHOLD;
+static size_t vex_collection_count;
+static int vex_gc_stress;
+static _Thread_local VexMutator vex_current_mutator;
+static _Thread_local int vex_runtime_owner;
+static _Atomic uint32_t vex_runtime_state = ATOMIC_VAR_INIT(0);
+static pthread_mutex_t vex_world_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t vex_world_condition = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t vex_heap_mutex = PTHREAD_MUTEX_INITIALIZER;
+static VexMutator *vex_mutators;
+static VexMutator *vex_collector;
+static size_t vex_mutator_count;
+static int vex_gc_requested;
+static int32_t vex_os_argc;
+static char *const *vex_os_argv;
+static int vex_os_arguments_initialized;
+extern char **environ;
+static const VexDescriptor vex_byte_descriptor = { 0, 0, NULL, 0, 0, NULL };
+
+static void vexrt_blocking_enter(void);
+static void vexrt_blocking_leave(void);
+static void vexrt_require_initialized(void);
+
+static void vexrt_fatal(const char *message, int status) {
+    fprintf(stderr, "vex: %s\n", message);
+    fflush(stderr);
+    exit(status);
+}
+
+void vexrt_init(uint32_t expected_abi) {
+    if (expected_abi != VEX_RUNTIME_ABI_VERSION) {
+        fprintf(stderr, "vex: runtime ABI mismatch (compiler=%u runtime=%u)\n",
+                expected_abi, VEX_RUNTIME_ABI_VERSION);
+        fflush(stderr);
+        exit(70);
+    }
+    uint32_t expected = 0;
+    if (!atomic_compare_exchange_strong_explicit(&vex_runtime_state, &expected, 1,
+                                                  memory_order_seq_cst,
+                                                  memory_order_seq_cst)) {
+        vexrt_fatal("runtime initialized more than once", 70);
+    }
+    const char *gc_stress = getenv("VEX_GC_STRESS");
+    if (gc_stress != NULL && strcmp(gc_stress, "0") != 0 && strcmp(gc_stress, "1") != 0) {
+        vexrt_fatal("VEX_GC_STRESS must be 0 or 1", 70);
+    }
+    vex_objects = NULL;
+    memset(&vex_current_mutator, 0, sizeof(vex_current_mutator));
+    vex_current_mutator.thread = pthread_self();
+    vex_current_mutator.attached = 1;
+    vex_current_mutator.next = NULL;
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not initialize mutator registry", 70);
+    }
+    vex_mutators = &vex_current_mutator;
+    vex_mutator_count = 1;
+    vex_collector = NULL;
+    vex_gc_requested = 0;
+    pthread_mutex_unlock(&vex_world_mutex);
+    vex_heap_size = 0;
+    vex_next_collection = VEXRT_INITIAL_THRESHOLD;
+    vex_collection_count = 0;
+    vex_gc_stress = gc_stress != NULL && strcmp(gc_stress, "1") == 0;
+    vex_os_argc = 0;
+    vex_os_argv = NULL;
+    vex_os_arguments_initialized = 0;
+    vex_runtime_owner = 1;
+    atomic_store_explicit(&vex_runtime_state, 2, memory_order_seq_cst);
+}
+
+void vexrt_os_set_arguments(int32_t argc, char *const *argv) {
+    vexrt_require_initialized();
+    if (vex_os_arguments_initialized) {
+        vexrt_fatal("process arguments initialized more than once", 70);
+    }
+    if (argc < 0 || (argc > 0 && argv == NULL)) {
+        vexrt_fatal("invalid process argument vector", 70);
+    }
+    for (int32_t index = 0; index < argc; ++index) {
+        if (argv[index] == NULL) {
+            vexrt_fatal("process argument vector contains a null entry", 70);
+        }
+    }
+    vex_os_argc = argc;
+    vex_os_argv = argv;
+    vex_os_arguments_initialized = 1;
+}
+
+uint64_t vexrt_os_argument_count(void) {
+    vexrt_require_initialized();
+    return (uint64_t)vex_os_argc;
+}
+
+int32_t vexrt_os_argument(uint64_t index, VexString *out) {
+    vexrt_require_initialized();
+    if (out == NULL) {
+        vexrt_fatal("null process argument output", 70);
+    }
+    out->data = NULL;
+    out->len = 0;
+    if (index >= (uint64_t)vex_os_argc) {
+        return 0;
+    }
+    const char *argument = vex_os_argv[index];
+    out->data = (const unsigned char *)argument;
+    out->len = (size_t)strlen(argument);
+    return 1;
+}
+
+int32_t vexrt_os_environment(const unsigned char *name_data, size_t name_start,
+                             size_t name_len, VexString *out) {
+    vexrt_require_initialized();
+    if (out == NULL) {
+        vexrt_fatal("null environment output", 70);
+    }
+    out->data = NULL;
+    out->len = 0;
+    if (name_data == NULL || name_len == 0 || name_start > SIZE_MAX - name_len) {
+        return 0;
+    }
+    const unsigned char *name_bytes = name_data + name_start;
+    if (memchr(name_bytes, '\0', name_len) != NULL ||
+        memchr(name_bytes, '=', name_len) != NULL) {
+        return 0;
+    }
+    for (char **entry = environ; entry != NULL && *entry != NULL; ++entry) {
+        const unsigned char *bytes = (const unsigned char *)*entry;
+        const unsigned char *separator = (const unsigned char *)strchr(*entry, '=');
+        if (separator == NULL || (size_t)(separator - bytes) != name_len ||
+            memcmp(bytes, name_bytes, name_len) != 0) {
+            continue;
+        }
+        const unsigned char *value = separator + 1;
+        size_t value_len = strlen((const char *)value);
+        unsigned char *copy = vexrt_alloc_bytes(value_len);
+        if (value_len != 0) {
+            memcpy(copy, value, value_len);
+        }
+        out->data = copy;
+        out->len = value_len;
+        return 1;
+    }
+    return 0;
+}
+
+static void vexrt_require_initialized(void) {
+    if (atomic_load_explicit(&vex_runtime_state, memory_order_seq_cst) != 2) {
+        vexrt_fatal("runtime operation outside initialized lifetime", 70);
+    }
+    if (!vex_current_mutator.attached ||
+        !pthread_equal(vex_current_mutator.thread, pthread_self())) {
+        vexrt_fatal("runtime operation from unregistered thread", 70);
+    }
+}
+
+void vexrt_mutator_attach(void) {
+    if (atomic_load_explicit(&vex_runtime_state, memory_order_seq_cst) != 2) {
+        vexrt_fatal("mutator registration outside initialized lifetime", 70);
+    }
+    if (vex_current_mutator.attached) {
+        vexrt_fatal("mutator registered more than once", 70);
+    }
+    memset(&vex_current_mutator, 0, sizeof(vex_current_mutator));
+    vex_current_mutator.thread = pthread_self();
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not lock mutator registry", 70);
+    }
+    while (vex_gc_requested) {
+        pthread_cond_wait(&vex_world_condition, &vex_world_mutex);
+    }
+    if (atomic_load_explicit(&vex_runtime_state, memory_order_seq_cst) != 2) {
+        pthread_mutex_unlock(&vex_world_mutex);
+        vexrt_fatal("mutator registration outside initialized lifetime", 70);
+    }
+    vex_current_mutator.attached = 1;
+    vex_current_mutator.next = vex_mutators;
+    vex_mutators = &vex_current_mutator;
+    ++vex_mutator_count;
+    pthread_mutex_unlock(&vex_world_mutex);
+}
+
+void vexrt_mutator_detach(void) {
+    vexrt_require_initialized();
+    if (vex_runtime_owner) {
+        vexrt_fatal("runtime owner cannot detach before shutdown", 70);
+    }
+    if (vex_current_mutator.roots != NULL || vex_current_mutator.active_defers != NULL ||
+        vex_current_mutator.running_defers != NULL) {
+        vexrt_fatal("mutator detached with live roots or deferred calls", 70);
+    }
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not lock mutator registry", 70);
+    }
+    while (vex_gc_requested) {
+        vex_current_mutator.parked = 1;
+        pthread_cond_broadcast(&vex_world_condition);
+        pthread_cond_wait(&vex_world_condition, &vex_world_mutex);
+    }
+    VexMutator **link = &vex_mutators;
+    while (*link != NULL && *link != &vex_current_mutator) {
+        link = &(*link)->next;
+    }
+    if (*link == NULL) {
+        pthread_mutex_unlock(&vex_world_mutex);
+        vexrt_fatal("mutator missing from registry", 70);
+    }
+    *link = vex_current_mutator.next;
+    --vex_mutator_count;
+    memset(&vex_current_mutator, 0, sizeof(vex_current_mutator));
+    pthread_cond_broadcast(&vex_world_condition);
+    pthread_mutex_unlock(&vex_world_mutex);
+}
+
+void vexrt_shutdown(void) {
+    if (!vex_runtime_owner) {
+        if (!vex_current_mutator.attached ||
+            !pthread_equal(vex_current_mutator.thread, pthread_self())) {
+            vexrt_fatal("runtime operation from unregistered thread", 70);
+        }
+        vexrt_fatal("runtime shutdown from non-owner mutator", 70);
+    }
+    if (atomic_load_explicit(&vex_runtime_state, memory_order_seq_cst) != 2) {
+        return;
+    }
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not lock mutator registry", 70);
+    }
+    if (vex_mutator_count != 1 || vex_mutators != &vex_current_mutator) {
+        pthread_mutex_unlock(&vex_world_mutex);
+        vexrt_fatal("runtime shutdown with attached mutators", 70);
+    }
+    if (vex_current_mutator.active_defers != NULL || vex_current_mutator.running_defers != NULL) {
+        vexrt_fatal("runtime shutdown with active deferred calls", 70);
+    }
+    if (vex_current_mutator.roots != NULL) {
+        vexrt_fatal("runtime shutdown with active shadow roots", 70);
+    }
+    if (pthread_mutex_lock(&vex_heap_mutex) != 0) {
+        pthread_mutex_unlock(&vex_world_mutex);
+        vexrt_fatal("could not lock managed heap", 70);
+    }
+    while (vex_objects != NULL) {
+        VexObject *next = vex_objects->next;
+        free(vex_objects);
+        vex_objects = next;
+    }
+    vex_heap_size = 0;
+    pthread_mutex_unlock(&vex_heap_mutex);
+    fflush(NULL);
+    atomic_store_explicit(&vex_runtime_state, 3, memory_order_seq_cst);
+    vex_mutators = NULL;
+    vex_mutator_count = 0;
+    vex_current_mutator.attached = 0;
+    vex_os_argc = 0;
+    vex_os_argv = NULL;
+    vex_os_arguments_initialized = 0;
+    pthread_mutex_unlock(&vex_world_mutex);
+}
+
+static void vexrt_unwind_active_defers(void) {
+    while (vex_current_mutator.active_defers != NULL) {
+        VexDeferEntry *entry = vex_current_mutator.active_defers;
+        vex_current_mutator.active_defers = entry->active_previous;
+        entry->running_previous = vex_current_mutator.running_defers;
+        vex_current_mutator.running_defers = entry;
+        entry->callback(entry->payload);
+        if (vex_current_mutator.running_defers != entry) {
+            vexrt_fatal("deferred callbacks returned out of dynamic order", 70);
+        }
+        vex_current_mutator.running_defers = entry->running_previous;
+        if (vex_current_mutator.active_defers != entry->active_previous) {
+            vexrt_fatal("deferred callback left an active call behind", 70);
+        }
+        free(entry);
+    }
+}
+
+static __attribute__((noreturn)) void vexrt_finish_panic(void) {
+    if (vex_current_mutator.unwinding) {
+        fputs("vex: panic during deferred cleanup; remaining deferred calls skipped\n", stderr);
+        fflush(NULL);
+        _Exit(101);
+    }
+    vex_current_mutator.unwinding = 1;
+    vexrt_unwind_active_defers();
+    fflush(NULL);
+    _Exit(101);
+}
+
+__attribute__((noreturn)) void vexrt_panic(uint32_t code) {
+    vexrt_require_initialized();
+    fprintf(stderr, "vex: runtime safety check %u failed\n", code);
+    fflush(NULL);
+    vexrt_finish_panic();
+}
+
+__attribute__((noreturn)) void vexrt_assert_fail(void) {
+    vexrt_require_initialized();
+    fputs("vex: assertion failed\n", stderr);
+    fflush(NULL);
+    vexrt_finish_panic();
+}
+
+void vexrt_report_error(const VexString *message) {
+    vexrt_require_initialized();
+    if (message == NULL || (message->len != 0 && message->data == NULL)) {
+        vexrt_fatal("invalid entry error message", 70);
+    }
+    vexrt_blocking_enter();
+    fflush(stdout);
+    fputs("vex: ", stderr);
+    if (message->len != 0) {
+        (void)fwrite(message->data, 1, message->len, stderr);
+    }
+    fputc('\n', stderr);
+    fflush(stderr);
+    vexrt_blocking_leave();
+}
+
+static int64_t vexrt_clock_ns(clockid_t clock_id) {
+    vexrt_require_initialized();
+    struct timespec reading;
+    if (clock_gettime(clock_id, &reading) != 0) {
+        vexrt_fatal("clock_gettime failed", 70);
+    }
+    int64_t seconds = (int64_t)reading.tv_sec;
+    const int64_t nanos_per_second = INT64_C(1000000000);
+    if ((time_t)seconds != reading.tv_sec || seconds > INT64_MAX / nanos_per_second ||
+        seconds < INT64_MIN / nanos_per_second || reading.tv_nsec < 0 ||
+        reading.tv_nsec >= nanos_per_second) {
+        vexrt_fatal("clock value is outside the supported nanosecond range", 70);
+    }
+    int64_t nanoseconds = seconds * nanos_per_second;
+    if (nanoseconds > INT64_MAX - reading.tv_nsec) {
+        vexrt_fatal("clock value is outside the supported nanosecond range", 70);
+    }
+    return nanoseconds + reading.tv_nsec;
+}
+
+int64_t vexrt_time_monotonic_ns(void) {
+    return vexrt_clock_ns(CLOCK_MONOTONIC);
+}
+
+int64_t vexrt_time_wall_ns(void) {
+    return vexrt_clock_ns(CLOCK_REALTIME);
+}
+
+/* Tests may replace the syscall through this private compile-time seam. */
+#ifndef VEXRT_READ_CALL
+#define VEXRT_READ_CALL read
+#endif
+
+int64_t vexrt_io_read_some(void *buffer, uint64_t capacity) {
+    vexrt_require_initialized();
+    if (capacity == 0) {
+        return 0;
+    }
+    if (buffer == NULL) {
+        return -EINVAL;
+    }
+    uint64_t amount = capacity;
+    if (amount > (uint64_t)SSIZE_MAX) {
+        amount = (uint64_t)SSIZE_MAX;
+    }
+    vexrt_blocking_enter();
+    ssize_t bytes_read;
+    do {
+        bytes_read = VEXRT_READ_CALL(STDIN_FILENO, buffer, (size_t)amount);
+    } while (bytes_read < 0 && errno == EINTR);
+    int syscall_error = errno;
+    vexrt_blocking_leave();
+    if (bytes_read < 0) {
+        int error = syscall_error != 0 ? syscall_error : EIO;
+        return -(int64_t)error;
+    }
+    return (int64_t)bytes_read;
+}
+
+/* Tests may replace the syscall through this private compile-time seam. */
+#ifndef VEXRT_GETRANDOM_CALL
+#define VEXRT_GETRANDOM_CALL getrandom
+#endif
+
+int32_t vexrt_crypto_random_bytes(void *buffer, uint64_t capacity) {
+    vexrt_require_initialized();
+    if (capacity == 0) {
+        return 0;
+    }
+    if (buffer == NULL) {
+        return EINVAL;
+    }
+    unsigned char *bytes = buffer;
+    size_t offset = 0;
+    size_t total = (size_t)capacity;
+    int32_t result = 0;
+    vexrt_blocking_enter();
+    while (offset < total) {
+        size_t amount = total - offset;
+        if (amount > (size_t)SSIZE_MAX) {
+            amount = (size_t)SSIZE_MAX;
+        }
+        ssize_t received = VEXRT_GETRANDOM_CALL(bytes + offset, amount, 0);
+        if (received < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            int error = errno;
+            result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+            break;
+        }
+        if (received == 0 || (size_t)received > amount) {
+            result = EIO;
+            break;
+        }
+        offset += (size_t)received;
+    }
+    vexrt_blocking_leave();
+    return result;
+}
+
+/* Tests may replace the syscall through this private compile-time seam. */
+#ifndef VEXRT_WRITE_CALL
+#define VEXRT_WRITE_CALL write
+#endif
+
+static int32_t vexrt_io_write_all_fd(int fd, const void *data, size_t len) {
+    vexrt_require_initialized();
+    if (len != 0 && data == NULL) {
+        return EINVAL;
+    }
+
+    /* A failed pipe write raises SIGPIPE before returning EPIPE unless the
+       signal is blocked. Preserve the caller's mask and consume only a new
+       pending SIGPIPE produced by this write_all call. */
+    sigset_t sigpipe_set, previous_mask, pending;
+    if (sigemptyset(&sigpipe_set) != 0 || sigaddset(&sigpipe_set, SIGPIPE) != 0) {
+        return errno != 0 ? errno : EIO;
+    }
+    int mask_error = pthread_sigmask(SIG_BLOCK, &sigpipe_set, &previous_mask);
+    if (mask_error != 0) {
+        return mask_error;
+    }
+    int had_pending_sigpipe = 0;
+    int pending_error = 0;
+    if (sigpending(&pending) != 0) {
+        pending_error = errno;
+    } else {
+        int is_pending = sigismember(&pending, SIGPIPE);
+        if (is_pending < 0) {
+            pending_error = errno;
+        } else {
+            had_pending_sigpipe = is_pending != 0;
+        }
+    }
+
+    const unsigned char *cursor = data;
+    int32_t result = pending_error;
+    vexrt_blocking_enter();
+    while (len != 0) {
+        if (result != 0) {
+            break;
+        }
+        size_t amount = len;
+        if (amount > (size_t)SSIZE_MAX) {
+            amount = (size_t)SSIZE_MAX;
+        }
+        ssize_t written = VEXRT_WRITE_CALL(fd, cursor, amount);
+        if (written < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            result = errno != 0 ? errno : EIO;
+            break;
+        }
+        if (written == 0) {
+            result = EIO;
+            break;
+        }
+        cursor += (size_t)written;
+        len -= (size_t)written;
+    }
+    if (result == EPIPE && !had_pending_sigpipe) {
+        struct timespec no_wait = {0, 0};
+        while (sigtimedwait(&sigpipe_set, NULL, &no_wait) < 0 && errno == EINTR) {
+        }
+    }
+    vexrt_blocking_leave();
+    mask_error = pthread_sigmask(SIG_SETMASK, &previous_mask, NULL);
+    if (result == 0 && mask_error != 0) {
+        result = mask_error;
+    }
+    return result;
+}
+
+int32_t vexrt_io_write_all(const void *data, size_t len) {
+    return vexrt_io_write_all_fd(STDOUT_FILENO, data, len);
+}
+
+int32_t vexrt_io_write_all_stderr(const void *data, size_t len) {
+    return vexrt_io_write_all_fd(STDERR_FILENO, data, len);
+}
+
+int32_t vexrt_time_sleep_ns(uint64_t duration) {
+    vexrt_require_initialized();
+    const uint64_t nanos_per_second = UINT64_C(1000000000);
+    struct timespec request = {
+        .tv_sec = (time_t)(duration / nanos_per_second),
+        .tv_nsec = (long)(duration % nanos_per_second),
+    };
+    if ((uint64_t)request.tv_sec != duration / nanos_per_second) {
+        return EOVERFLOW;
+    }
+    vexrt_blocking_enter();
+    while (nanosleep(&request, &request) != 0) {
+        if (errno != EINTR) {
+            int error = errno;
+            vexrt_blocking_leave();
+            return error;
+        }
+    }
+    vexrt_blocking_leave();
+    return 0;
+}
+
+static int vexrt_offsets_are_valid(size_t payload_size, size_t count, const size_t *offsets) {
+    if (count != 0 && offsets == NULL) {
+        return 0;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        size_t offset = offsets[i];
+        if (offset > payload_size ||
+            sizeof(void *) > payload_size - offset ||
+            offset % _Alignof(void *) != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int vexrt_descriptor_is_valid(const VexDescriptor *descriptor) {
+    if (descriptor == NULL) {
+        return 0;
+    }
+    if (descriptor->variant_count == 0) {
+        return descriptor->variants == NULL &&
+               vexrt_offsets_are_valid(descriptor->payload_size,
+                                       descriptor->pointer_count,
+                                       descriptor->pointer_offsets);
+    }
+    if (descriptor->pointer_count != 0 || descriptor->pointer_offsets != NULL ||
+        descriptor->variants == NULL ||
+        descriptor->tag_offset > descriptor->payload_size ||
+        sizeof(uint32_t) > descriptor->payload_size - descriptor->tag_offset ||
+        descriptor->tag_offset % _Alignof(uint32_t) != 0) {
+        return 0;
+    }
+    for (size_t i = 0; i < descriptor->variant_count; ++i) {
+        const VexVariantDescriptor *variant = &descriptor->variants[i];
+        if (!vexrt_offsets_are_valid(descriptor->payload_size,
+                                     variant->pointer_count,
+                                     variant->pointer_offsets)) {
+            return 0;
+        }
+        for (size_t j = 0; j < variant->pointer_count; ++j) {
+            size_t pointer_offset = variant->pointer_offsets[j];
+            if (pointer_offset < descriptor->tag_offset + sizeof(uint32_t) &&
+                descriptor->tag_offset < pointer_offset + sizeof(void *)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+void vexrt_root_push(VexRoot *root, void **slot) {
+    vexrt_require_initialized();
+    if (root == NULL || slot == NULL) {
+        vexrt_fatal("invalid shadow root", 70);
+    }
+    root->slot = slot;
+    root->previous = vex_current_mutator.roots;
+    vex_current_mutator.roots = root;
+}
+
+void vexrt_root_pop(VexRoot *root) {
+    vexrt_require_initialized();
+    if (root == NULL || vex_current_mutator.roots != root) {
+        vexrt_fatal("shadow roots must be removed in stack order", 70);
+    }
+    vex_current_mutator.roots = root->previous;
+    root->slot = NULL;
+    root->previous = NULL;
+}
+
+void vexrt_defer_push(VexDeferEntry **head, void *payload, VexDeferCallback callback) {
+    vexrt_require_initialized();
+    if (head == NULL || callback == NULL) {
+        vexrt_fatal("invalid deferred call", 70);
+    }
+    VexDeferEntry *entry = malloc(sizeof(*entry));
+    if (entry == NULL) {
+        vexrt_fatal("out of memory registering deferred call", 71);
+    }
+    entry->previous = *head;
+    entry->active_previous = vex_current_mutator.active_defers;
+    entry->running_previous = NULL;
+    entry->payload = payload;
+    entry->callback = callback;
+    *head = entry;
+    vex_current_mutator.active_defers = entry;
+}
+
+void vexrt_defer_run(VexDeferEntry **head) {
+    vexrt_require_initialized();
+    if (head == NULL) {
+        vexrt_fatal("invalid deferred call stack", 70);
+    }
+    while (*head != NULL) {
+        VexDeferEntry *entry = *head;
+        if (vex_current_mutator.active_defers != entry) {
+            vexrt_fatal("deferred calls must drain in dynamic LIFO order", 70);
+        }
+        *head = entry->previous;
+        vex_current_mutator.active_defers = entry->active_previous;
+        entry->running_previous = vex_current_mutator.running_defers;
+        vex_current_mutator.running_defers = entry;
+        entry->callback(entry->payload);
+        if (vex_current_mutator.running_defers != entry) {
+            vexrt_fatal("deferred callbacks returned out of dynamic order", 70);
+        }
+        vex_current_mutator.running_defers = entry->running_previous;
+        if (vex_current_mutator.active_defers != entry->active_previous) {
+            vexrt_fatal("deferred callback left an active call behind", 70);
+        }
+        free(entry);
+    }
+}
+
+void vexrt_poll(void) {
+    vexrt_require_initialized();
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not enter GC safepoint", 70);
+    }
+    while (vex_gc_requested && vex_collector != &vex_current_mutator) {
+        vex_current_mutator.parked = 1;
+        pthread_cond_broadcast(&vex_world_condition);
+        pthread_cond_wait(&vex_world_condition, &vex_world_mutex);
+    }
+    vex_current_mutator.parked = 0;
+    pthread_mutex_unlock(&vex_world_mutex);
+}
+
+static void vexrt_heap_lock(void) {
+    for (;;) {
+        vexrt_poll();
+        int status = pthread_mutex_trylock(&vex_heap_mutex);
+        if (status == 0) {
+            return;
+        }
+        if (status != EBUSY) {
+            vexrt_fatal("could not lock managed heap", 70);
+        }
+        sched_yield();
+    }
+}
+
+/* The collector may read this mutator's roots while blocked=1. Callers must
+   keep the root/defer chains stable and may only access pointer-free mutable
+   buffers or read-only managed data until vexrt_blocking_leave. */
+static void vexrt_blocking_enter(void) {
+    for (;;) {
+        if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+            vexrt_fatal("could not enter blocking runtime call", 70);
+        }
+        if (!vex_gc_requested) {
+            vex_current_mutator.blocked = 1;
+            pthread_cond_broadcast(&vex_world_condition);
+            pthread_mutex_unlock(&vex_world_mutex);
+            return;
+        }
+        pthread_mutex_unlock(&vex_world_mutex);
+        vexrt_poll();
+    }
+}
+
+static void vexrt_blocking_leave(void) {
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not leave blocking runtime call", 70);
+    }
+    vex_current_mutator.blocked = 0;
+    while (vex_gc_requested && vex_collector != &vex_current_mutator) {
+        vex_current_mutator.parked = 1;
+        pthread_cond_broadcast(&vex_world_condition);
+        pthread_cond_wait(&vex_world_condition, &vex_world_mutex);
+    }
+    vex_current_mutator.parked = 0;
+    pthread_mutex_unlock(&vex_world_mutex);
+}
+
+static void vexrt_mark_pointer(void *pointer, VexObject **worklist) {
+    if (pointer == NULL) {
+        return;
+    }
+    uintptr_t address = (uintptr_t)pointer;
+    for (VexObject *object = vex_objects; object != NULL; object = object->next) {
+        uintptr_t payload = (uintptr_t)object->payload;
+        size_t payload_size = object->allocation_size - sizeof(VexObject);
+        if (address >= payload && address - payload < payload_size) {
+            if (!object->marked) {
+                object->marked = 1;
+                object->scan_next = *worklist;
+                *worklist = object;
+            }
+            return;
+        }
+    }
+}
+
+void vexrt_collect(void) {
+    vexrt_require_initialized();
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not request GC rendezvous", 70);
+    }
+    while (vex_gc_requested) {
+        vex_current_mutator.parked = 1;
+        pthread_cond_broadcast(&vex_world_condition);
+        pthread_cond_wait(&vex_world_condition, &vex_world_mutex);
+    }
+    vex_current_mutator.parked = 0;
+    vex_gc_requested = 1;
+    vex_collector = &vex_current_mutator;
+    pthread_cond_broadcast(&vex_world_condition);
+    for (;;) {
+        int all_stopped = 1;
+        for (VexMutator *mutator = vex_mutators; mutator != NULL; mutator = mutator->next) {
+            if (mutator != vex_collector && !mutator->parked && !mutator->blocked) {
+                all_stopped = 0;
+                break;
+            }
+        }
+        if (all_stopped) {
+            break;
+        }
+        pthread_cond_wait(&vex_world_condition, &vex_world_mutex);
+    }
+    pthread_mutex_unlock(&vex_world_mutex);
+    if (pthread_mutex_lock(&vex_heap_mutex) != 0) {
+        vexrt_fatal("could not lock managed heap for collection", 70);
+    }
+    if (vex_collection_count != SIZE_MAX) {
+        ++vex_collection_count;
+    }
+    VexObject *worklist = NULL;
+    for (VexMutator *mutator = vex_mutators; mutator != NULL; mutator = mutator->next) {
+        for (VexRoot *root = mutator->roots; root != NULL; root = root->previous) {
+            if (root->slot == NULL) {
+                vexrt_fatal("corrupt shadow root", 70);
+            }
+            vexrt_mark_pointer(*root->slot, &worklist);
+        }
+        for (VexDeferEntry *entry = mutator->active_defers; entry != NULL; entry = entry->active_previous) {
+            vexrt_mark_pointer(entry->payload, &worklist);
+        }
+        for (VexDeferEntry *entry = mutator->running_defers; entry != NULL; entry = entry->running_previous) {
+            vexrt_mark_pointer(entry->payload, &worklist);
+        }
+    }
+    while (worklist != NULL) {
+        VexObject *object = worklist;
+        worklist = object->scan_next;
+        object->scan_next = NULL;
+        const VexDescriptor *descriptor = object->descriptor;
+        size_t pointer_count = descriptor->pointer_count;
+        const size_t *pointer_offsets = descriptor->pointer_offsets;
+        if (descriptor->variant_count != 0) {
+            uint32_t tag = UINT32_MAX;
+            memcpy(&tag, object->payload + descriptor->tag_offset, sizeof(tag));
+            if ((size_t)tag >= descriptor->variant_count) {
+                vexrt_fatal("managed enum tag is outside its descriptor", 70);
+            }
+            pointer_count = descriptor->variants[tag].pointer_count;
+            pointer_offsets = descriptor->variants[tag].pointer_offsets;
+        }
+        for (size_t i = 0; i < pointer_count; ++i) {
+            void *child = NULL;
+            memcpy(&child, object->payload + pointer_offsets[i], sizeof(child));
+            vexrt_mark_pointer(child, &worklist);
+        }
+    }
+
+    VexObject **link = &vex_objects;
+    while (*link != NULL) {
+        VexObject *object = *link;
+        if (object->marked) {
+            object->marked = 0;
+            link = &object->next;
+        } else {
+            *link = object->next;
+            vex_heap_size -= object->allocation_size;
+            free(object);
+        }
+    }
+    vex_next_collection = vex_heap_size > SIZE_MAX / 2 ? SIZE_MAX : vex_heap_size * 2;
+    if (vex_next_collection < VEXRT_INITIAL_THRESHOLD) {
+        vex_next_collection = VEXRT_INITIAL_THRESHOLD;
+    }
+    pthread_mutex_unlock(&vex_heap_mutex);
+    if (pthread_mutex_lock(&vex_world_mutex) != 0) {
+        vexrt_fatal("could not finish GC rendezvous", 70);
+    }
+    vex_gc_requested = 0;
+    vex_collector = NULL;
+    pthread_cond_broadcast(&vex_world_condition);
+    pthread_mutex_unlock(&vex_world_mutex);
+}
+
+static void *vexrt_alloc_payload(const VexDescriptor *descriptor, size_t payload_size) {
+    vexrt_require_initialized();
+    if (!vexrt_descriptor_is_valid(descriptor)) {
+        vexrt_fatal("invalid managed object descriptor", 70);
+    }
+    if (payload_size > SIZE_MAX - sizeof(VexObject)) {
+        vexrt_fatal("managed allocation size overflow", 71);
+    }
+    size_t size = sizeof(VexObject) + payload_size;
+    vexrt_heap_lock();
+    int should_collect = vex_gc_stress || vex_heap_size >= vex_next_collection;
+    pthread_mutex_unlock(&vex_heap_mutex);
+    if (should_collect) {
+        vexrt_collect();
+    }
+    vexrt_heap_lock();
+    VexObject *object = calloc(1, size);
+    if (object == NULL) {
+        pthread_mutex_unlock(&vex_heap_mutex);
+        vexrt_collect();
+        vexrt_heap_lock();
+        object = calloc(1, size);
+    }
+    if (object == NULL) {
+        vexrt_fatal("out of memory allocating managed object", 71);
+    }
+    object->descriptor = descriptor;
+    object->allocation_size = size;
+    object->next = vex_objects;
+    vex_objects = object;
+    if (size > SIZE_MAX - vex_heap_size) {
+        vexrt_fatal("managed heap size overflow", 71);
+    }
+    vex_heap_size += size;
+    pthread_mutex_unlock(&vex_heap_mutex);
+    return object->payload;
+}
+
+void *vexrt_alloc(const VexDescriptor *descriptor) {
+    vexrt_require_initialized();
+    if (descriptor == NULL) vexrt_fatal("invalid managed object descriptor", 70);
+    return vexrt_alloc_payload(descriptor, descriptor->payload_size);
+}
+
+void *vexrt_alloc_bytes(size_t size) {
+    vexrt_require_initialized();
+    return vexrt_alloc_payload(&vex_byte_descriptor, size);
+}
+
+static void vexrt_string_set(VexString *out, const unsigned char *data, size_t len) {
+    if (out == NULL) vexrt_fatal("invalid string formatting output", 70);
+    out->data = data;
+    out->len = len;
+}
+
+void vexrt_string_format_bool(uint8_t value, VexString *out) {
+    vexrt_require_initialized();
+    static const unsigned char yes[] = "true", no[] = "false";
+    if (value > 1) vexrt_fatal("invalid boolean value", 70);
+    vexrt_string_set(out, value ? yes : no, value ? 4 : 5);
+}
+
+void vexrt_string_format_char(uint32_t value, VexString *out) {
+    vexrt_require_initialized();
+    if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
+        vexrt_fatal("invalid Unicode scalar in string formatting", 70);
+    unsigned char *bytes = vexrt_alloc_bytes(4);
+    size_t len;
+    if (value <= 0x7f) { bytes[0] = (unsigned char)value; len = 1; }
+    else if (value <= 0x7ff) { bytes[0] = 0xc0 | (value >> 6); bytes[1] = 0x80 | (value & 0x3f); len = 2; }
+    else if (value <= 0xffff) { bytes[0] = 0xe0 | (value >> 12); bytes[1] = 0x80 | ((value >> 6) & 0x3f); bytes[2] = 0x80 | (value & 0x3f); len = 3; }
+    else { bytes[0] = 0xf0 | (value >> 18); bytes[1] = 0x80 | ((value >> 12) & 0x3f); bytes[2] = 0x80 | ((value >> 6) & 0x3f); bytes[3] = 0x80 | (value & 0x3f); len = 4; }
+    vexrt_string_set(out, bytes, len);
+}
+
+void vexrt_string_format_i128(__int128 value, uint32_t bits, uint8_t is_signed, VexString *out) {
+    vexrt_require_initialized();
+    (void)bits;
+    char buffer[48];
+    char *end = buffer + sizeof(buffer), *cursor = end;
+    __uint128_t magnitude;
+    int negative = is_signed && value < 0;
+    magnitude = negative ? (__uint128_t)(-(value + 1)) + 1 : (__uint128_t)value;
+    do { *--cursor = (char)('0' + magnitude % 10); magnitude /= 10; } while (magnitude != 0);
+    if (negative) *--cursor = '-';
+    size_t len = (size_t)(end - cursor);
+    unsigned char *bytes = vexrt_alloc_bytes(len);
+    memcpy(bytes, cursor, len);
+    vexrt_string_set(out, bytes, len);
+}
+
+static size_t vexrt_format_float(char *buffer, size_t capacity, double value, int as_float) {
+    if (isnan(value)) { memcpy(buffer, "nan", 3); return 3; }
+    if (isinf(value)) { const char *s = signbit(value) ? "-inf" : "inf"; size_t n = strlen(s); memcpy(buffer, s, n); return n; }
+    for (int precision = 1; precision <= (as_float ? 9 : 17); ++precision) {
+        int length = snprintf(buffer, capacity, "%.*g", precision, value);
+        if (length <= 0 || (size_t)length >= capacity) continue;
+        char *end = NULL;
+        if (as_float) {
+            float parsed = strtof(buffer, &end), original = (float)value;
+            if (end == buffer + length && memcmp(&parsed, &original, sizeof(parsed)) == 0) return (size_t)length;
+        } else {
+            double parsed = strtod(buffer, &end);
+            if (end == buffer + length && memcmp(&parsed, &value, sizeof(parsed)) == 0) return (size_t)length;
+        }
+    }
+    vexrt_fatal("could not format floating-point value", 70);
+    return 0;
+}
+
+void vexrt_string_format_f64(double value, uint8_t is_f32, VexString *out) {
+    vexrt_require_initialized();
+    char buffer[64];
+    size_t len = vexrt_format_float(buffer, sizeof(buffer), value, is_f32 != 0);
+    unsigned char *bytes = vexrt_alloc_bytes(len);
+    memcpy(bytes, buffer, len);
+    vexrt_string_set(out, bytes, len);
+}
+
+void vexrt_string_concat(const VexString *left, const VexString *right, VexString *out) {
+    vexrt_require_initialized();
+    if (left == NULL || right == NULL || out == NULL ||
+        (left->len && left->data == NULL) || (right->len && right->data == NULL) ||
+        right->len > SIZE_MAX - left->len) vexrt_fatal("invalid string concatenation", 70);
+    size_t len = left->len + right->len;
+    unsigned char *bytes = vexrt_alloc_bytes(len);
+    if (left->len) memcpy(bytes, left->data, left->len);
+    if (right->len) memcpy(bytes + left->len, right->data, right->len);
+    vexrt_string_set(out, bytes, len);
+}
+
+size_t vexrt_live_objects(void) {
+    vexrt_require_initialized();
+    vexrt_heap_lock();
+    size_t count = 0;
+    for (VexObject *object = vex_objects; object != NULL; object = object->next) {
+        ++count;
+    }
+    pthread_mutex_unlock(&vex_heap_mutex);
+    return count;
+}
+
+size_t vexrt_heap_bytes(void) {
+    vexrt_require_initialized();
+    vexrt_heap_lock();
+    size_t result = vex_heap_size;
+    pthread_mutex_unlock(&vex_heap_mutex);
+    return result;
+}
+
+size_t vexrt_collection_count(void) {
+    vexrt_require_initialized();
+    vexrt_heap_lock();
+    size_t result = vex_collection_count;
+    pthread_mutex_unlock(&vex_heap_mutex);
+    return result;
+}
+

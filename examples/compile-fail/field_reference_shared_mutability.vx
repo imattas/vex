@@ -1,0 +1,7 @@
+module field_reference_shared_mutability
+struct Box {
+    value: i32,
+}
+fn invalid(owner: ref Box) -> ref mut i32 {
+    return ref mut owner.value
+}

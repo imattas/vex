@@ -1,0 +1,17 @@
+module main_result_custom_error
+interface Display {
+    fn display(self: ref Self) -> str
+}
+struct Failure {
+    pub message: str,
+}
+impl Failure {
+    pub fn display(self: ref Failure) -> str {
+        return f"operation failed: {self.message}"
+    }
+}
+fn main() -> Result<void, Failure> {
+    return Err(Failure {
+        message: "disk unavailable",
+    })
+}

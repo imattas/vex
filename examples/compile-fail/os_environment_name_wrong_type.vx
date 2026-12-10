@@ -1,0 +1,5 @@
+module os_environment_name_wrong_type
+import "std/os"
+fn main() {
+    let value = os.environment("SERVICE_ENDPOINT")
+}

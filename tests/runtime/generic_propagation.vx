@@ -1,0 +1,131 @@
+module generic_propagation
+import "std/io"
+enum Box<T> {
+    Value(T),
+    Empty,
+}
+fn identity<T>(value: T) -> T {
+    return value
+}
+fn wrap<T>(value: T) -> Option<T> {
+    return Some(value)
+}
+fn first<T>(items: [] T) -> T {
+    return items[0]
+}
+fn boxed() -> Box<i32> {
+    return Box.Value(9)
+}
+fn maybe(flag: bool) -> Option<i32> {
+    if flag {
+        return Some(6)
+    }
+    return None
+}
+fn add_one(flag: bool) -> Option<i32> {
+    let value = maybe(flag)?
+    return Some(value + 1)
+}
+fn maybe_unit(flag: bool) -> Option<()> {
+    if flag {
+        return Some(())
+    }
+    return None
+}
+fn read(flag: bool) -> Result<i32, str> {
+    if flag {
+        return Ok(40)
+    }
+    return Err("unavailable")
+}
+fn relay(flag: bool) -> Result<i32, str> {
+    let value = read(flag)?
+    return Ok(value + 2)
+}
+fn complete(flag: bool) -> Result<(), str> {
+    if flag {
+        return Ok(())
+    }
+    return Err("failed")
+}
+fn finish(flag: bool) -> Result<(), str> {
+    complete(flag)?
+    return Ok(())
+}
+fn main() {
+    io.println(identity::<i32>(15))
+    let items: [2] i32 = [13, 14]
+    io.println(first(items[..]))
+    match wrap(identity(12)) {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            io.println("none")
+        },
+    }
+    match maybe_unit(true) {
+        Some => {
+            io.println("unit")
+        },
+        None => {
+            io.println("none")
+        },
+    }
+    match boxed() {
+        Box.Value(value) => {
+            io.println(value)
+        },
+        Box.Empty => {
+            io.println("empty")
+        },
+    }
+    match add_one(true) {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            io.println("none")
+        },
+    }
+    match add_one(false) {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            io.println("none")
+        },
+    }
+    match relay(true) {
+        Ok(value) => {
+            io.println(value)
+        },
+        Err(message) => {
+            io.println(message)
+        },
+    }
+    match relay(false) {
+        Ok(value) => {
+            io.println(value)
+        },
+        Err(message) => {
+            io.println(message)
+        },
+    }
+    match finish(true) {
+        Ok => {
+            io.println("complete")
+        },
+        Err(message) => {
+            io.println(message)
+        },
+    }
+    match finish(false) {
+        Ok => {
+            io.println("complete")
+        },
+        Err(message) => {
+            io.println(message)
+        },
+    }
+}

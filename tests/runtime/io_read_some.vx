@@ -1,0 +1,19 @@
+module io_read_some
+import "std/io"
+fn main() {
+    var buffer: [4] byte = [0, 0, 0, 0]
+    match io.read_some(buffer[..]) {
+        Ok(count) => {
+            io.println(count)
+            if count > 0u64 {
+                io.println(buffer[0])
+            }
+            if count > 1u64 {
+                io.println(buffer[1])
+            }
+        }
+        Err(_) => {
+            io.println("read error")
+        }
+    }
+}

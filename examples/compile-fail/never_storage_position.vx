@@ -1,0 +1,7 @@
+module never_negative
+fn stop() -> never {
+    loop {}
+}
+fn invalid() {
+    let impossible: never = stop()
+}

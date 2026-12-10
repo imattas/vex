@@ -1,0 +1,9 @@
+module slices
+import "std/io"
+fn at(items: [] i32, index: i32) -> i32 {
+    return items[index]
+}
+fn main() {
+    let values: [3] i32 = [10, 20, 30]
+    io.println(at(values[..], 1))
+}

@@ -1,0 +1,5 @@
+module testing_assert_requires_bool
+import "std/testing"
+fn invalid() {
+    testing.assert("yes")
+}

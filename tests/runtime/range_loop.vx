@@ -1,0 +1,47 @@
+module range_loop
+import "std/io"
+fn lower_bound() -> i32 {
+    io.println("lower")
+    return 0i32
+}
+fn upper_bound() -> i32 {
+    io.println("upper")
+    return 1i32
+}
+fn main() {
+    for value in lower_bound()..upper_bound() {
+        io.println(value)
+    }
+    var total: i32 = 0
+    for i in 0i32..5i32 {
+        if i == 2 {
+            continue
+        }
+        total += i
+    }
+    io.println(total)
+    for unused in 4i32..2i32 {
+        total += 100
+    }
+    io.println(total)
+    var last: i8 = 0
+    for value in 126i8..=127i8 {
+        last = value
+    }
+    io.println(last)
+    var signed_total: i8 = 0
+    for value in -2i8..=0i8 {
+        signed_total += value
+    }
+    io.println(signed_total)
+    var visits: i32 = 0
+    for outer in 0i32..3i32 {
+        for inner in 0i32..4i32 {
+            if inner == 1 {
+                break
+            }
+            visits += 1
+        }
+    }
+    io.println(visits)
+}

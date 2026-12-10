@@ -1,0 +1,5 @@
+module generic_struct_wrong_arity
+struct Box<T> {
+    value: T,
+}
+fn invalid(value: Box<i32, bool>) {}

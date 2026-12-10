@@ -1,0 +1,14 @@
+module sum
+import "std/io"
+fn sum(n: i32) -> i32 {
+    var total: i32 = 0
+    var i: i32 = 0
+    while i < n {
+        total += i
+        i += 1
+    }
+    return total
+}
+fn main() {
+    io.println(sum(10))
+}

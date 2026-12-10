@@ -1,0 +1,5 @@
+module refutable_tuple_let_pattern
+fn invalid(pair: (bool, i32)) -> i32 {
+    let (true, value) = pair
+    return value
+}

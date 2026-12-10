@@ -1,0 +1,4 @@
+module checked_cast_wrong_arity
+fn main() {
+    let value = checked_cast::<i32>(1i32, 2i32)
+}

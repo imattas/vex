@@ -1,0 +1,135 @@
+module checked_cast_runtime
+import "std/io"
+fn main() -> i32 {
+    let lower = checked_cast::<i8>(-128i32)
+    let upper = checked_cast::<i8>(127i32)
+    let overflow = checked_cast::<i8>(128i32)
+    let wide_unsigned = checked_cast::<i64>(18446744073709551615u64)
+    let negative_unsigned = checked_cast::<u8>(-1i32)
+    let unsigned_fraction = checked_cast::<u8>(255.75f64)
+    let negative_float = checked_cast::<u8>(-0.5f64)
+    let fraction = checked_cast::<i32>(-1.75f64)
+    let nan = checked_cast::<i32>(0.0 / 0.0)
+    let infinity = checked_cast::<i32>(1.0 / 0.0)
+    let float_lower = checked_cast::<i8>(-128.0f64)
+    let float_fraction = checked_cast::<i8>(127.75f64)
+    let float_upper = checked_cast::<i8>(128.0f64)
+    let rounded = checked_cast::<f32>(16777217i32)
+    match lower {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match upper {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match overflow {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("signed overflow rejected")
+        },
+    }
+    match wide_unsigned {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("unsigned to signed rejected")
+        },
+    }
+    match negative_unsigned {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("negative unsigned rejected")
+        },
+    }
+    match unsigned_fraction {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match negative_float {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("negative float rejected")
+        },
+    }
+    match fraction {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match nan {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("NaN rejected")
+        },
+    }
+    match infinity {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("infinity rejected")
+        },
+    }
+    match float_lower {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match float_fraction {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match float_upper {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("float upper bound rejected")
+        },
+    }
+    match rounded {
+        Some(value) => {
+            if value == 16777216.0f32 {
+                io.println("integer to f32 rounded")
+            } else {
+                return 1
+            }
+        },
+        None => {
+            return 1
+        },
+    }
+    return 0
+}

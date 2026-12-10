@@ -1,0 +1,7 @@
+module generic_parameter_duplicate_comma
+
+fn invalid<T,, U>(value: T) -> T {
+    return value
+}
+
+fn main() {}

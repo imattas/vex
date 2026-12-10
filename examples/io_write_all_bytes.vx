@@ -1,0 +1,6 @@
+module io_write_all_bytes_example
+import "std/io"
+fn emit_packet(packet: [] byte) -> Result<void, i32> {
+    return io.write_all_bytes(packet)
+}
+fn main() {}

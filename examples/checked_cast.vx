@@ -1,0 +1,41 @@
+module checked_cast_example
+import "std/io"
+fn main() -> i32 {
+    let lower: Option<i8> = checked_cast::<i8>(-128i32)
+    let upper: Option<i8> = checked_cast::<i8>(127i32)
+    let overflow: Option<i8> = checked_cast::<i8>(128i32)
+    let fraction: Option<i32> = checked_cast::<i32>(1.75f64)
+    match lower {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match upper {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    match overflow {
+        Some(_) => {
+            return 1
+        },
+        None => {
+            io.println("overflow rejected")
+        },
+    }
+    match fraction {
+        Some(value) => {
+            io.println(value)
+        },
+        None => {
+            return 1
+        },
+    }
+    return 0
+}

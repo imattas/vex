@@ -1,0 +1,4 @@
+module checked_cast_non_numeric
+fn main() {
+    let value = checked_cast::<i32>("not a number")
+}

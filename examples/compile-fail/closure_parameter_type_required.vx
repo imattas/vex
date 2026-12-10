@@ -1,0 +1,6 @@
+module closure_parameter_type_required
+fn main() {
+    let identity = fn(value) -> i32 {
+        return value
+    }
+}

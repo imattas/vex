@@ -1,0 +1,60 @@
+module main
+import "std/io"
+struct Point {
+    x: i32,
+    y: i32,
+}
+struct Link {
+    value: i32,
+    next: [2] ref i32,
+}
+fn make() -> ref i32 {
+    var value: i32 = 20
+    value += 22
+    return ref value
+}
+fn make_point() -> ref Point {
+    var point = Point {
+        x: 19,
+        y: 23,
+    }
+    return ref point
+}
+fn make_link() -> ref Link {
+    var payload: i32 = 31
+    let next = ref payload
+    var link = Link {
+        value: 42,
+        next: [next, next],
+    }
+    return ref link
+}
+fn forward(value: ref i32) -> ref i32 {
+    return value
+}
+fn hold(value: ref i32) -> ref ref i32 {
+    return ref value
+}
+fn main() {
+    let escaped = forward(make())
+    let held = hold(escaped)
+    let retained_link = make_link()
+    var pending: ref i32
+    var count: i32 = 0
+    while count < 30000 {
+        let temporary = make()
+        count += 1
+    }
+    io.println(*escaped)
+    io.println(**held)
+    io.println((*retained_link).value)
+    io.println(*((*retained_link).next[1]))
+    pending = make()
+    io.println(*pending)
+    let escaped_point = make_point()
+    io.println((*escaped_point).x + (*escaped_point).y)
+    var local: i32 = 1
+    let reference = ref local
+    local = 42
+    io.println(*reference)
+}

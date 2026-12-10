@@ -1,0 +1,5 @@
+module io_write_all_bytes_wrong_type
+import "std/io"
+fn main() {
+    let result = io.write_all_bytes("text")
+}

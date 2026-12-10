@@ -1,0 +1,21 @@
+module nested_or_struct_field_bindings
+struct Inner {
+    value: i32,
+    active: bool,
+}
+struct Outer {
+    inner: Inner,
+}
+fn invalid(input: Outer) -> i32 {
+    return match input {
+        Outer {
+            inner: Inner {
+                value: left,
+                active: false,
+            } | Inner {
+                value: right,
+                active: true,
+            }
+        } => 0
+    }
+}

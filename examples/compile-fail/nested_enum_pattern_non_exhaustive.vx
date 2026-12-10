@@ -1,0 +1,8 @@
+module nested_enum_pattern_non_exhaustive
+fn classify(value: Option<Option<bool>>) -> i32 {
+    return match value {
+        None => 0,
+        Some(None) => 1,
+        Some(Some(false)) => 2,
+    }
+}

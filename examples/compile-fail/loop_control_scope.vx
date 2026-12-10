@@ -1,0 +1,16 @@
+module loop_control_scope
+
+fn outside() {
+    break
+    continue
+}
+
+fn closure_cannot_control_parent_loop() {
+    while true {
+        let callback: fn() -> void = fn() {
+            break
+            continue
+        }
+        break
+    }
+}

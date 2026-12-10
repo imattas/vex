@@ -1,0 +1,10 @@
+module deferred_syntax
+
+fn invalid() {
+    spawn worker()
+    scope { let value = 1 }
+    select { case value => {} }
+    unsafe { let raw = 1 }
+}
+
+fn worker() {}

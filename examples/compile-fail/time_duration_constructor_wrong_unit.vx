@@ -1,0 +1,3 @@
+module time_duration_constructor_wrong_unit
+import "std/time"
+fn bad() { let duration = time.duration_ns(1i64) }

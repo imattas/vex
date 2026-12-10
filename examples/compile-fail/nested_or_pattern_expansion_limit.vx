@@ -1,0 +1,6 @@
+module nested_or_pattern_expansion_limit
+fn classify(value: (bool, bool, bool, bool, bool, bool, bool, bool, bool)) -> i32 {
+    return match value {
+        (false | true, false | true, false | true, false | true, false | true, false | true, false | true, false | true, false | true) => 0,
+    }
+}

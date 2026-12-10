@@ -1,0 +1,9 @@
+module time_duration_alias
+import "std/time" as clock
+fn add(value: clock.Duration) -> Option<clock.Duration> {
+    return clock.duration_add(value, clock.duration_ns(1000000u64))
+}
+fn sleep_for(value: clock.Duration) -> Result<void, i32> {
+    return clock.sleep(value)
+}
+fn main() {}

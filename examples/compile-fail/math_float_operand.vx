@@ -1,0 +1,5 @@
+module math_float_operand
+import "std/math"
+fn invalid(left: f64, right: f64) -> f64 {
+    return math.wrapping_add(left, right)
+}

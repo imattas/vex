@@ -1,0 +1,29 @@
+module closure_runtime
+import "std/io"
+fn main() {
+    var snapshot: i32 = 10
+    let read_snapshot: fn() -> i32 = fn() -> i32 {
+        return snapshot
+    }
+    snapshot = 99
+    io.println(read_snapshot())
+    let held = f"captured {41}"
+    let render: fn(i32) -> str = fn(index) -> str {
+        return f"{held}:{index}"
+    }
+    io.println(render(42))
+    let add_pair: fn() -> int = fn() -> int {
+        let ((left, _), right) = ((20, 99), 22)
+        return left + right
+    }
+    io.println(add_pair())
+    var counter: i32 = 1
+    let shared = ref mut counter
+    let increment: fn() -> i32 = fn() -> i32 {
+        *shared += 1
+        return *shared
+    }
+    io.println(increment())
+    io.println(increment())
+    io.println(counter)
+}

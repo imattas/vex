@@ -1,0 +1,5 @@
+module time_sleep_wrong_unit
+import "std/time"
+fn pause() -> Result<void, i32> {
+    return time.sleep_ns(1i64)
+}

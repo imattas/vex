@@ -1,0 +1,4 @@
+module float_cast_negative_unsigned
+fn main() {
+    let invalid: u8 = -0.5 as u8
+}

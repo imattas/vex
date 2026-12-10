@@ -1,0 +1,5 @@
+module math_wrong_arity
+import "std/math"
+fn invalid(value: i32) -> i32 {
+    return math.wrapping_add(value)
+}

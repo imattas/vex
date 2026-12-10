@@ -1,0 +1,4 @@
+module main_result_wrong_success_type
+fn main() -> Result<i32, str> {
+    return Ok(1)
+}

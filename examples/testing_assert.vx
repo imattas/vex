@@ -1,0 +1,5 @@
+module testing_assert_example
+import "std/testing"
+fn main() {
+    testing.assert(40 + 2 == 42)
+}

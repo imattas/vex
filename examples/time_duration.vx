@@ -1,0 +1,12 @@
+module time_duration
+import "std/time"
+fn checked_add(value: time.Duration) -> Option<time.Duration> {
+    return time.duration_add(value, time.duration_ns(1000000u64))
+}
+fn sleep_for(value: time.Duration) -> Result<void, i32> {
+    return time.sleep(value)
+}
+fn nanoseconds(value: time.Duration) -> u64 {
+    return time.duration_as_ns(value)
+}
+fn main() {}

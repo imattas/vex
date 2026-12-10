@@ -1,0 +1,35 @@
+module defer_propagation
+import "std/io"
+fn cleanup(message: str) {
+    io.println(f"cleanup: {message}")
+}
+fn result_for(flag: bool) -> Result<i32, str> {
+    if flag {
+        return Ok(4)
+    }
+    return Err("unavailable")
+}
+fn with_cleanup(flag: bool) -> Result<i32, str> {
+    defer cleanup(f"first {flag}")
+    defer cleanup(f"second {flag}")
+    let value = result_for(flag)?
+    return Ok(value + 1)
+}
+fn main() {
+    match with_cleanup(true) {
+        Ok(value) => {
+            io.println(value)
+        },
+        Err(message) => {
+            io.println(message)
+        },
+    }
+    match with_cleanup(false) {
+        Ok(value) => {
+            io.println(value)
+        },
+        Err(message) => {
+            io.println(message)
+        },
+    }
+}

@@ -1,0 +1,50 @@
+module nested_tuple_patterns
+import "std/io"
+fn classify(value: (bool, Option < Option < bool >>)) -> i32 {
+    match value {
+        (false, None) => {
+            io.println(0)
+        }
+        (false, Some(None)) => {
+            io.println(1)
+        }
+        (false, Some(Some(false))) => {
+            io.println(2)
+        }
+        (false, Some(Some(true))) => {
+            io.println(3)
+        }
+        (true, None) => {
+            io.println(4)
+        }
+        (true, Some(None)) => {
+            io.println(5)
+        }
+        (true, Some(Some(false))) => {
+            io.println(6)
+        }
+        (true, Some(Some(true))) => {
+            io.println(7)
+        }
+    }
+    return 0
+}
+fn main() {
+    classify((false, Some(Some(true))))
+    let input: (bool, Option < Option < bool >>) = (true, Some(None))
+    io.println(match input {
+        (false, None) => 0,
+        (false, Some(None)) => 1,
+        (false, Some(Some(false))) => 2,
+        (false, Some(Some(true))) => 3,
+        (true, None) => 4,
+        (true, Some(None)) => 5,
+        (true, Some(Some(false))) => 6,
+        (true, Some(Some(true))) => 7,
+    })
+    let or_input: (bool, Option < bool >) = (false, Some(true))
+    io.println(match or_input {
+        (false | true, Some(false | true)) => 1,
+        (_, None) => 0,
+    })
+}

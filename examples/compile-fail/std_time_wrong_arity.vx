@@ -1,0 +1,5 @@
+module std_time_wrong_arity
+import "std/time"
+fn invalid() -> i64 {
+    return time.monotonic_ns(1)
+}

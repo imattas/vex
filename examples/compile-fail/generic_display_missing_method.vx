@@ -1,0 +1,11 @@
+module generic_display_missing_method
+interface Display {
+    fn display(self: ref Self) -> str
+}
+struct Cat {}
+fn render<T: Display>(value: ref T) -> str {
+    return value.display()
+}
+fn use(cat: ref Cat) -> str {
+    return render::<Cat>(cat)
+}

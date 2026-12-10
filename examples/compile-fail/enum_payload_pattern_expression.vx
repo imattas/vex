@@ -1,0 +1,13 @@
+module enum_payload_pattern_expression
+enum Maybe {
+    None,
+    Some(i32),
+}
+fn invalid(value: Maybe) -> i32 {
+    return match value {
+        Maybe.None => 0,
+        // Payload patterns permit literals, bindings and `_`, not expressions.
+        Maybe.Some(7 + 1) => 8,
+        Maybe.Some(other) => other,
+    }
+}

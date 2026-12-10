@@ -1,0 +1,12 @@
+module nested_tuple_pattern_non_exhaustive
+fn classify(value: (bool, Option < Option < bool >>)) -> i32 {
+    return match value {
+        (false, None) => 0,
+        (false, Some(None)) => 1,
+        (false, Some(Some(false))) => 2,
+        (false, Some(Some(true))) => 3,
+        (true, None) => 4,
+        (true, Some(None)) => 5,
+        (true, Some(Some(false))) => 6,
+    }
+}

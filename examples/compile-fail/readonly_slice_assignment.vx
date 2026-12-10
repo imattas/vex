@@ -1,0 +1,5 @@
+module readonly_slice_assignment
+fn overwrite(items: [] i32) {
+    items[0] = 1
+}
+fn main() {}

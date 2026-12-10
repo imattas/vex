@@ -1,0 +1,18 @@
+module bitwise
+import "std/io"
+fn main() {
+    io.println(12 & 10)
+    io.println(12 | 10)
+    io.println(12 ^ 10)
+    io.println(~0)
+    io.println(1 << 3)
+    io.println(-8 >> 1)
+    io.println(128u8 >> 1u8)
+    var value: i32 = 15
+    value &= 7
+    value |= 8
+    value ^= 3
+    value <<= 1
+    value >>= 2
+    io.println(value)
+}

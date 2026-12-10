@@ -1,0 +1,25 @@
+module evaluation_order
+import "std/io"
+fn mark(label: str, value: i32) -> i32 {
+    io.println(label)
+    return value
+}
+fn combine(left: i32, right: i32) -> i32 {
+    return left + right
+}
+fn check(label: str) -> bool {
+    io.println(label)
+    return true
+}
+fn main() {
+    io.println(combine(mark("argument 1", 20), mark("argument 2", 22)))
+    io.println(mark("left operand", 50) - mark("right operand", 8))
+    if false && check("and right operand ran") {
+        io.println("unexpected and result")
+    } else {
+        io.println("and skipped")
+    }
+    if true || check("or right operand ran") {
+        io.println("or skipped")
+    }
+}

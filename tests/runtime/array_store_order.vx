@@ -1,0 +1,13 @@
+module array_store_order
+import "std/io"
+fn rhs() -> i32 {
+    io.println("rhs evaluated")
+    return 30i32
+}
+fn set_at(index: i32) {
+    var values = [10i32, 20i32]
+    values[index] = rhs()
+}
+fn main() {
+    set_at(2i32)
+}

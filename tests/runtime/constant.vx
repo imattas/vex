@@ -1,0 +1,10 @@
+module constant
+import "std/io"
+const Derived: i32 = Answer + 1
+const Answer: i32 = 40 + 2
+const Message: str = "constant"
+fn main() {
+    io.println(Answer)
+    io.println(Derived)
+    io.println(Message)
+}
