@@ -1,0 +1,5 @@
+module fs_read_file_wrong_type
+import "std/fs"
+fn main() {
+    let result = fs.read_file("README.md", 1024i32)
+}

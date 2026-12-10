@@ -11,6 +11,8 @@
 #include <limits.h>
 #include <time.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -18,7 +20,7 @@
 #include <sys/random.h>
 #include "runtime.h"
 
-#define VEX_RUNTIME_ABI_VERSION 10u
+#define VEX_RUNTIME_ABI_VERSION 11u
 #define VEXRT_INITIAL_THRESHOLD ((size_t)1024 * 1024)
 
 typedef struct VexObject {
@@ -574,6 +576,147 @@ int32_t vexrt_time_sleep_ns(uint64_t duration) {
         }
     }
     vexrt_blocking_leave();
+    return 0;
+}
+
+/* Tests may replace these calls through a private compile-time seam. */
+#ifndef VEXRT_FS_OPEN_CALL
+#define VEXRT_FS_OPEN_CALL open
+#endif
+#ifndef VEXRT_FS_READ_CALL
+#define VEXRT_FS_READ_CALL read
+#endif
+#ifndef VEXRT_FS_FSTAT_CALL
+#define VEXRT_FS_FSTAT_CALL fstat
+#endif
+#ifndef VEXRT_FS_CLOSE_CALL
+#define VEXRT_FS_CLOSE_CALL close
+#endif
+#ifndef VEXRT_FS_MALLOC_CALL
+#define VEXRT_FS_MALLOC_CALL malloc
+#endif
+#ifndef VEXRT_FS_REALLOC_CALL
+#define VEXRT_FS_REALLOC_CALL realloc
+#endif
+#ifndef VEXRT_FS_FREE_CALL
+#define VEXRT_FS_FREE_CALL free
+#endif
+
+int32_t vexrt_fs_read_file(const unsigned char *path_data, size_t path_start,
+                           size_t path_len, uint64_t max_bytes, VexString *out) {
+    vexrt_require_initialized();
+    if (out == NULL) return EINVAL;
+    out->data = NULL;
+    out->len = 0;
+    if (path_len >= PATH_MAX) return ENAMETOOLONG;
+    if (path_start > SIZE_MAX - path_len || (path_len != 0 && path_data == NULL)) {
+        return EINVAL;
+    }
+
+    char *path = VEXRT_FS_MALLOC_CALL(path_len + 1);
+    if (path == NULL) return ENOMEM;
+    if (path_len != 0) {
+        const unsigned char *path_bytes = path_data + path_start;
+        if (memchr(path_bytes, '\0', path_len) != NULL) {
+            VEXRT_FS_FREE_CALL(path);
+            return EINVAL;
+        }
+        memcpy(path, path_bytes, path_len);
+    }
+    path[path_len] = '\0';
+
+    size_t managed_limit = SIZE_MAX - sizeof(VexObject);
+    if (max_bytes > (uint64_t)managed_limit) {
+        VEXRT_FS_FREE_CALL(path);
+        return EOVERFLOW;
+    }
+    size_t limit = (size_t)max_bytes;
+    unsigned char *buffer = NULL;
+    size_t length = 0;
+    size_t capacity = 0;
+    int32_t result = 0;
+
+    vexrt_blocking_enter();
+    int descriptor = VEXRT_FS_OPEN_CALL(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (descriptor < 0) {
+        int error = errno;
+        result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+    } else {
+        struct stat metadata;
+        if (VEXRT_FS_FSTAT_CALL(descriptor, &metadata) != 0) {
+            int error = errno;
+            result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+        } else if (!S_ISREG(metadata.st_mode)) {
+            result = EINVAL;
+        }
+        while (result == 0) {
+            if (length == limit) {
+                unsigned char extra;
+                ssize_t probed;
+                do {
+                    probed = VEXRT_FS_READ_CALL(descriptor, &extra, 1);
+                } while (probed < 0 && errno == EINTR);
+                if (probed > 0) {
+                    result = EFBIG;
+                } else if (probed < 0) {
+                    int error = errno;
+                    result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+                }
+                break;
+            }
+            if (length == capacity) {
+                size_t next_capacity;
+                if (capacity == 0) {
+                    next_capacity = limit < 4096 ? limit : 4096;
+                } else if (capacity > limit / 2) {
+                    next_capacity = limit;
+                } else {
+                    next_capacity = capacity * 2;
+                }
+                unsigned char *grown = VEXRT_FS_REALLOC_CALL(buffer, next_capacity);
+                if (grown == NULL) {
+                    result = ENOMEM;
+                    break;
+                }
+                buffer = grown;
+                capacity = next_capacity;
+            }
+            size_t amount = capacity - length;
+            if (amount > (size_t)SSIZE_MAX) amount = (size_t)SSIZE_MAX;
+            ssize_t received;
+            do {
+                received = VEXRT_FS_READ_CALL(descriptor, buffer + length, amount);
+            } while (received < 0 && errno == EINTR);
+            if (received < 0) {
+                int error = errno;
+                result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+                break;
+            }
+            if (received == 0) break;
+            if ((size_t)received > amount) {
+                result = EIO;
+                break;
+            }
+            length += (size_t)received;
+        }
+        if (VEXRT_FS_CLOSE_CALL(descriptor) != 0 && result == 0) {
+            int error = errno;
+            result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
+        }
+    }
+    vexrt_blocking_leave();
+
+    VEXRT_FS_FREE_CALL(path);
+    if (result != 0) {
+        VEXRT_FS_FREE_CALL(buffer);
+        return result;
+    }
+
+    unsigned char *managed = vexrt_alloc_bytes(length);
+    if (length != 0) memcpy(managed, buffer, length);
+    VEXRT_FS_FREE_CALL(buffer);
+    out->data = managed;
+    out->len = length;
     return 0;
 }
 

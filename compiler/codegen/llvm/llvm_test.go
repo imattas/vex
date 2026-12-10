@@ -39,7 +39,7 @@ func TestEmitCheckedArithmeticAndCFG(t *testing.T) {
 		t.Fatalf("Emit diagnostics: %+v", ds)
 	}
 	s := string(ir)
-	for _, want := range []string{"target triple = \"x86_64-unknown-linux-gnu\"", "@llvm.sadd.with.overflow.i32", "call void @vexrt_panic(i32 1)", "call void @vexrt_init(i32 10)", "call void @vexrt_os_set_arguments(i32 %argc, ptr %argv)", "define i32 @main(i32 %argc, ptr %argv)"} {
+	for _, want := range []string{"target triple = \"x86_64-unknown-linux-gnu\"", "@llvm.sadd.with.overflow.i32", "call void @vexrt_panic(i32 1)", "call void @vexrt_init(i32 11)", "call void @vexrt_os_set_arguments(i32 %argc, ptr %argv)", "define i32 @main(i32 %argc, ptr %argv)"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("IR missing %q:\n%s", want, s)
 		}
@@ -553,6 +553,44 @@ fn env(name: []byte) -> Option<[]byte> { return process.environment(name) }
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("std.os argument LLVM IR missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestEmitStdFSReadFileAsTypedResult(t *testing.T) {
+	file := source.New("fs-read-file.vx", []byte(`module fs_read_file
+import "std/fs" as filesystem
+fn read(path: []byte, limit: u64) -> Result<[]byte, i32> { return filesystem.read_file(path, limit) }
+`))
+	tokens, lexDiagnostics := lexer.Lex(file)
+	if len(lexDiagnostics) != 0 {
+		t.Fatalf("lexer diagnostics: %+v", lexDiagnostics)
+	}
+	program, parseDiagnostics := parser.Parse(tokens)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parser diagnostics: %+v", parseDiagnostics)
+	}
+	checked, semanticDiagnostics := sema.Check(program)
+	if len(semanticDiagnostics) != 0 {
+		t.Fatalf("semantic diagnostics: %+v", semanticDiagnostics)
+	}
+	module, lowerDiagnostics := lower.Lower(program, checked)
+	if len(lowerDiagnostics) != 0 {
+		t.Fatalf("MIR diagnostics: %+v", lowerDiagnostics)
+	}
+	ir, emitDiagnostics := Emit(module)
+	if len(emitDiagnostics) != 0 {
+		t.Fatalf("LLVM diagnostics: %+v", emitDiagnostics)
+	}
+	text := string(ir)
+	for _, want := range []string{
+		"declare i32 @vexrt_fs_read_file(ptr, i64, i64, i64, ptr)",
+		"call i32 @vexrt_fs_read_file(ptr",
+		"insertvalue { ptr, i64, i64 }",
+		"type { i32, { { ptr, i64, i64 } }, { i32 } }",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("std.fs.read_file LLVM IR missing %q:\n%s", want, text)
 		}
 	}
 }

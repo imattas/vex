@@ -277,7 +277,7 @@ func Emit(m *mir.Module) ([]byte, []Diagnostic) {
 		}
 		out.WriteByte('\n')
 	}
-	out.WriteString("declare void @vexrt_init(i32)\ndeclare void @vexrt_shutdown()\ndeclare void @vexrt_panic(i32) noreturn\ndeclare void @vexrt_assert_fail() noreturn\ndeclare i64 @vexrt_time_monotonic_ns()\ndeclare i64 @vexrt_time_wall_ns()\ndeclare i32 @vexrt_time_sleep_ns(i64)\ndeclare i32 @vexrt_io_write_all(ptr, i64)\ndeclare i64 @vexrt_io_read_some(ptr, i64)\ndeclare i32 @vexrt_crypto_random_bytes(ptr, i64)\ndeclare ptr @vexrt_alloc(ptr)\ndeclare ptr @vexrt_alloc_bytes(i64)\ndeclare void @vexrt_string_format_bool(i8, ptr)\ndeclare void @vexrt_string_format_char(i32, ptr)\ndeclare void @vexrt_string_format_i128(i128, i32, i8, ptr)\ndeclare void @vexrt_string_format_f64(double, i8, ptr)\ndeclare void @vexrt_string_concat(ptr, ptr, ptr)\ndeclare void @vexrt_root_push(ptr, ptr)\ndeclare void @vexrt_root_pop(ptr)\ndeclare void @vexrt_poll()\ndeclare void @vexrt_defer_push(ptr, ptr, ptr)\ndeclare void @vexrt_defer_run(ptr)\n")
+	out.WriteString("declare void @vexrt_init(i32)\ndeclare void @vexrt_shutdown()\ndeclare void @vexrt_panic(i32) noreturn\ndeclare void @vexrt_assert_fail() noreturn\ndeclare i64 @vexrt_time_monotonic_ns()\ndeclare i64 @vexrt_time_wall_ns()\ndeclare i32 @vexrt_time_sleep_ns(i64)\ndeclare i32 @vexrt_fs_read_file(ptr, i64, i64, i64, ptr)\ndeclare i32 @vexrt_io_write_all(ptr, i64)\ndeclare i64 @vexrt_io_read_some(ptr, i64)\ndeclare i32 @vexrt_crypto_random_bytes(ptr, i64)\ndeclare ptr @vexrt_alloc(ptr)\ndeclare ptr @vexrt_alloc_bytes(i64)\ndeclare void @vexrt_string_format_bool(i8, ptr)\ndeclare void @vexrt_string_format_char(i32, ptr)\ndeclare void @vexrt_string_format_i128(i128, i32, i8, ptr)\ndeclare void @vexrt_string_format_f64(double, i8, ptr)\ndeclare void @vexrt_string_concat(ptr, ptr, ptr)\ndeclare void @vexrt_root_push(ptr, ptr)\ndeclare void @vexrt_root_pop(ptr)\ndeclare void @vexrt_poll()\ndeclare void @vexrt_defer_push(ptr, ptr, ptr)\ndeclare void @vexrt_defer_run(ptr)\n")
 	out.WriteString("declare i32 @vexrt_io_write_all_stderr(ptr, i64)\ndeclare void @vexrt_os_set_arguments(i32, ptr)\ndeclare i64 @vexrt_os_argument_count()\ndeclare i32 @vexrt_os_argument(i64, ptr)\ndeclare i32 @vexrt_os_environment(ptr, i64, i64, ptr)\n")
 	for _, w := range []int{8, 16, 32, 64, 128} {
 		for _, t := range []string{"sadd", "uadd", "ssub", "usub", "smul", "umul"} {
@@ -2628,6 +2628,34 @@ func (e *emitter) call(i mir.Instruction, _ string) {
 		present := e.name()
 		result := e.name()
 		fmt.Fprintf(&e.b, "  %s = icmp ne i32 %s, 0\n  %s = select i1 %s, %s %s, %s %s\n", present, found, result, present, enumLLVM, some, enumLLVM, none)
+		e.put(i, result)
+		return
+	}
+	if i.Callee == "fs.read_file" {
+		enum, exists := e.enums[i.Type]
+		if len(args) != 2 || args[0].typ != "[]u8" || args[1].typ != "u64" || i.Type != "Result<[]u8, i32>" || !exists ||
+			len(enum.Variants) != 2 || enum.Variants[0] != "Ok" || enum.Variants[1] != "Err" ||
+			len(enum.VariantFields) != 2 || len(enum.VariantFields[0]) != 1 || enum.VariantFields[0][0].Type != "[]u8" ||
+			len(enum.VariantFields[1]) != 1 || enum.VariantFields[1][0].Type != "i32" || i.Dest < 0 {
+			e.fail("VX-L013", "std.fs.read_file intrinsic has an invalid signature")
+			return
+		}
+		pathData, pathStart, pathLength := e.name(), e.name(), e.name()
+		fmt.Fprintf(&e.b, "  %s = extractvalue { ptr, i64, i64 } %s, 0\n  %s = extractvalue { ptr, i64, i64 } %s, 1\n  %s = extractvalue { ptr, i64, i64 } %s, 2\n", pathData, args[0].ref, pathStart, args[0].ref, pathLength, args[0].ref)
+		out := e.name()
+		status := e.name()
+		fmt.Fprintf(&e.b, "  %s = alloca { ptr, i64 }, align 8\n  %s = call i32 @vexrt_fs_read_file(ptr %s, i64 %s, i64 %s, i64 %s, ptr %s)\n", out, status, pathData, pathStart, pathLength, args[1].ref, out)
+		stringValue, data, length := e.name(), e.name(), e.name()
+		fmt.Fprintf(&e.b, "  %s = load { ptr, i64 }, ptr %s, align 8\n  %s = extractvalue { ptr, i64 } %s, 0\n  %s = extractvalue { ptr, i64 } %s, 1\n", stringValue, out, data, stringValue, length, stringValue)
+		slice, sliceStart, sliceValue := e.name(), e.name(), e.name()
+		fmt.Fprintf(&e.b, "  %s = insertvalue { ptr, i64, i64 } poison, ptr %s, 0\n  %s = insertvalue { ptr, i64, i64 } %s, i64 0, 1\n  %s = insertvalue { ptr, i64, i64 } %s, i64 %s, 2\n", slice, data, sliceStart, slice, sliceValue, sliceStart, length)
+		enumLLVM := llvmEnumName(i.Type)
+		okTag, okValue := e.name(), e.name()
+		fmt.Fprintf(&e.b, "  %s = insertvalue %s zeroinitializer, i32 0, 0\n  %s = insertvalue %s %s, { ptr, i64, i64 } %s, 1, 0\n", okTag, enumLLVM, okValue, enumLLVM, okTag, sliceValue)
+		errTag, errValue := e.name(), e.name()
+		fmt.Fprintf(&e.b, "  %s = insertvalue %s zeroinitializer, i32 1, 0\n  %s = insertvalue %s %s, i32 %s, 2, 0\n", errTag, enumLLVM, errValue, enumLLVM, errTag, status)
+		isOK, result := e.name(), e.name()
+		fmt.Fprintf(&e.b, "  %s = icmp eq i32 %s, 0\n  %s = select i1 %s, %s %s, %s %s\n", isOK, status, result, isOK, enumLLVM, okValue, enumLLVM, errValue)
 		e.put(i, result)
 		return
 	}

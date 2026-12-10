@@ -13,6 +13,16 @@ has type `bool` and cannot be matched against an integer literal.
 Expected diagnostic: `VX-MOD005`, because `std/fmt` is listed in the design draft
 but has no compiler implementation yet.
 
+## `fs_read_file_wrong_arity.vx`
+
+Expected diagnostic: `VX-T020`, because `std/fs.read_file` requires both a
+byte path and an explicit `u64` size limit.
+
+## `fs_read_file_wrong_type.vx`
+
+Expected diagnostic: `VX-T027`, because `std/fs.read_file` takes a byte-slice
+path and a `u64` limit, not a UTF-8 string and signed integer.
+
 ## `enum_payload_bool_incomplete.vx`
 
 Expected diagnostic: `VX-T065`, because `Maybe.Pair(true, true)` is not covered.

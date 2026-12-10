@@ -98,6 +98,31 @@ func TestVerifyRestrictsReadSomeToMutableByteSlices(t *testing.T) {
 	}
 }
 
+func TestVerifyFSReadFileCallShape(t *testing.T) {
+	result := Enum{Name: "Result<[]u8, i32>", Variants: []string{"Ok", "Err"}, VariantFields: [][]Field{
+		{{Name: "value", Type: "[]u8"}}, {{Name: "error", Type: "i32"}},
+	}}
+	module := Module{Enums: []Enum{result}, Functions: []Function{{
+		Name: "read", Result: "void", Params: []Param{{Name: "path", Type: "[]u8"}, {Name: "limit", Type: "u64"}},
+		Locals: []Local{{Name: "path", Type: "[]u8"}, {Name: "limit", Type: "u64"}},
+		Blocks: []Block{{Instructions: []Instruction{
+			{Dest: 0, Op: OpParameter, Type: "[]u8", Slot: 0},
+			{Dest: 1, Op: OpParameter, Type: "u64", Slot: 1},
+			{Dest: 2, Op: OpCall, Type: "Result<[]u8, i32>", Callee: "fs.read_file", Left: -1, Args: []int{0, 1}, Safepoint: true},
+		}, Terminator: Terminator{Op: TermReturn, Value: -1, Then: -1, Else: -1}}},
+	}}}
+	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
+	if diagnostics := Verify(&module); len(diagnostics) != 0 {
+		t.Fatalf("valid fs.read_file call rejected: %+v", diagnostics)
+	}
+	module.Functions[0].Params[1].Type = "i32"
+	module.Functions[0].Blocks[0].Instructions[1].Type = "i32"
+	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
+	if diagnostics := Verify(&module); !hasVerifyCode(diagnostics, "VX-M033") {
+		t.Fatalf("fs.read_file accepted a signed size limit: %+v", diagnostics)
+	}
+}
+
 func TestVerifyStdIOWriteAllStderrShape(t *testing.T) {
 	result := Enum{Name: "Result<void, i32>", Variants: []string{"Ok", "Err"}, VariantFields: [][]Field{
 		{}, {{Name: "error", Type: "i32"}},

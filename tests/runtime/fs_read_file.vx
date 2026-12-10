@@ -1,0 +1,27 @@
+module fs_read_file
+import "std/fs" as filesystem
+import "std/io" as io
+import "std/os" as process
+fn main() {
+    match process.argument(1u64) {
+        Some(raw_path) => {
+            let path = raw_path[1..]
+            match filesystem.read_file(path, 4u64) {
+                Ok(contents) => {
+                    let label = f"read {contents[2]}"
+                    io.println(label)
+                    io.println(contents[0])
+                    io.println(contents[1])
+                    io.println(contents[2])
+                    io.println(contents[3])
+                }
+                Err(code) => {
+                    io.println(code)
+                }
+            }
+        }
+        None => {
+            io.println("missing path")
+        }
+    }
+}

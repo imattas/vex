@@ -192,6 +192,7 @@ type checker struct {
 	timeAliases                       map[string]map[string]bool
 	cryptoAliases                     map[string]map[string]bool
 	osAliases                         map[string]map[string]bool
+	fsAliases                         map[string]map[string]bool
 	ioImports                         map[string]map[string]parser.Import
 	ioUsed                            map[string]map[string]bool
 	allConstants                      map[string]bool
@@ -261,7 +262,7 @@ func CheckWithOptions(program *parser.Program, options CheckOptions) (*Result, [
 	} else if options.MaxGenericFunctionSpecializations > maxGenericFunctionSpecializations {
 		options.MaxGenericFunctionSpecializations = maxGenericFunctionSpecializations
 	}
-	c := &checker{program: program, result: &Result{ExprTypes: make(map[parser.Expr]Type), Functions: make(map[string]FunctionType), Methods: make(map[string]FunctionType), Constants: make(map[string]*parser.Constant), Structs: make(map[string]*parser.StructDecl), Enums: make(map[string]*parser.EnumDecl), Interfaces: make(map[string]*parser.InterfaceDecl), FieldIndices: make(map[*parser.FieldExpr]int), FieldDereferences: make(map[*parser.FieldExpr]bool), BorrowedTemporaries: make(map[*parser.UnaryExpr]bool), BorrowedFields: make(map[*parser.UnaryExpr]bool), EnumTags: make(map[parser.Expr]int), MatchReturns: make(map[*parser.MatchStmt]bool), Propagations: make(map[*parser.PropagateExpr]PropagationInfo), CallTargets: make(map[*parser.CallExpr]string), DisplayTargets: make(map[parser.Expr]string), FunctionValues: make(map[*parser.NameExpr]string), NameTargets: make(map[*parser.NameExpr]source.Span), MethodCalls: make(map[*parser.CallExpr]MethodCallInfo), ClosureCaptures: make(map[*parser.ClosureExpr][]ClosureCapture), ClosureParameters: make(map[*parser.ClosureExpr][]Type)}, functions: make(map[string]FunctionType), methodFunctions: make(map[*parser.Function]FunctionType), methods: make(map[string]FunctionType), root: newScope(nil), ioAliases: make(map[string]map[string]bool), testingAliases: make(map[string]map[string]bool), mathAliases: make(map[string]map[string]bool), timeAliases: make(map[string]map[string]bool), cryptoAliases: make(map[string]map[string]bool), osAliases: make(map[string]map[string]bool), allConstants: make(map[string]bool), constantDecls: make(map[string]*parser.Constant), constantState: make(map[string]uint8), structs: make(map[string]*parser.StructDecl), enums: make(map[string]*parser.EnumDecl), interfaces: make(map[string]*parser.InterfaceDecl), instantiating: make(map[string]bool), maxGenericEnumInstances: options.MaxGenericEnumInstances, maxGenericStructInstances: options.MaxGenericStructInstances, maxGenericInstantiationDepth: options.MaxGenericInstantiationDepth, maxGenericFunctionSpecializations: options.MaxGenericFunctionSpecializations, warnUnusedLocals: options.WarnUnusedLocals, lintedFunctions: make(map[*parser.Function]bool)}
+	c := &checker{program: program, result: &Result{ExprTypes: make(map[parser.Expr]Type), Functions: make(map[string]FunctionType), Methods: make(map[string]FunctionType), Constants: make(map[string]*parser.Constant), Structs: make(map[string]*parser.StructDecl), Enums: make(map[string]*parser.EnumDecl), Interfaces: make(map[string]*parser.InterfaceDecl), FieldIndices: make(map[*parser.FieldExpr]int), FieldDereferences: make(map[*parser.FieldExpr]bool), BorrowedTemporaries: make(map[*parser.UnaryExpr]bool), BorrowedFields: make(map[*parser.UnaryExpr]bool), EnumTags: make(map[parser.Expr]int), MatchReturns: make(map[*parser.MatchStmt]bool), Propagations: make(map[*parser.PropagateExpr]PropagationInfo), CallTargets: make(map[*parser.CallExpr]string), DisplayTargets: make(map[parser.Expr]string), FunctionValues: make(map[*parser.NameExpr]string), NameTargets: make(map[*parser.NameExpr]source.Span), MethodCalls: make(map[*parser.CallExpr]MethodCallInfo), ClosureCaptures: make(map[*parser.ClosureExpr][]ClosureCapture), ClosureParameters: make(map[*parser.ClosureExpr][]Type)}, functions: make(map[string]FunctionType), methodFunctions: make(map[*parser.Function]FunctionType), methods: make(map[string]FunctionType), root: newScope(nil), ioAliases: make(map[string]map[string]bool), testingAliases: make(map[string]map[string]bool), mathAliases: make(map[string]map[string]bool), timeAliases: make(map[string]map[string]bool), cryptoAliases: make(map[string]map[string]bool), osAliases: make(map[string]map[string]bool), fsAliases: make(map[string]map[string]bool), allConstants: make(map[string]bool), constantDecls: make(map[string]*parser.Constant), constantState: make(map[string]uint8), structs: make(map[string]*parser.StructDecl), enums: make(map[string]*parser.EnumDecl), interfaces: make(map[string]*parser.InterfaceDecl), instantiating: make(map[string]bool), maxGenericEnumInstances: options.MaxGenericEnumInstances, maxGenericStructInstances: options.MaxGenericStructInstances, maxGenericInstantiationDepth: options.MaxGenericInstantiationDepth, maxGenericFunctionSpecializations: options.MaxGenericFunctionSpecializations, warnUnusedLocals: options.WarnUnusedLocals, lintedFunctions: make(map[*parser.Function]bool)}
 	for _, enum := range preludeEnums() {
 		c.enums[enum.Name] = enum
 		c.result.Enums[enum.Name] = enum
@@ -350,6 +351,8 @@ func CheckWithOptions(program *parser.Program, options CheckOptions) (*Result, [
 			aliasMap = c.cryptoAliases
 		case stdlib.OS:
 			aliasMap = c.osAliases
+		case stdlib.Filesystem:
+			aliasMap = c.fsAliases
 		}
 		aliases := aliasMap[imp.Span.File]
 		if aliases == nil {
@@ -5253,6 +5256,48 @@ func (c *checker) call(call *parser.CallExpr, expected Type) Type {
 				return Type{Name: "<error>"}
 			}
 			c.result.CallTargets[call] = "crypto.random_bytes"
+			return Type{Name: resultType}
+		}
+		if base, ok := field.Object.(*parser.NameExpr); ok && c.fsAliases[base.Span.File][base.Name] {
+			if c.ioUsed == nil {
+				c.ioUsed = make(map[string]map[string]bool)
+			}
+			used := c.ioUsed[base.Span.File]
+			if used == nil {
+				used = make(map[string]bool)
+				c.ioUsed[base.Span.File] = used
+			}
+			used[base.Name] = true
+			if field.Name != "read_file" {
+				c.error("VX-T024", "unsupported std.fs operation '"+field.Name+"'", field.Span)
+				for _, argument := range call.Arguments {
+					c.expression(argument, Type{})
+				}
+				return Type{Name: "<error>"}
+			}
+			if len(call.Arguments) != 2 {
+				c.error("VX-T020", "fs.read_file expects a byte path and a u64 size limit", call.Span)
+				for _, argument := range call.Arguments {
+					c.expression(argument, Type{})
+				}
+				return Type{Name: "<error>"}
+			}
+			pathType := c.expression(call.Arguments[0], Type{})
+			if pathType.Name == "never" {
+				return Type{Name: "never"}
+			}
+			c.requireCompatible(Type{Name: "[]u8"}, pathType, call.Arguments[0])
+			limitType := c.expression(call.Arguments[1], Type{Name: "u64"})
+			if limitType.Name == "never" {
+				return Type{Name: "never"}
+			}
+			c.requireCompatible(Type{Name: "u64"}, limitType, call.Arguments[1])
+			resultType := "Result<[]u8, i32>"
+			if !c.instantiateGenericEnum(resultType) {
+				c.error("VX-T080", "could not instantiate std.fs read result type", call.Span)
+				return Type{Name: "<error>"}
+			}
+			c.result.CallTargets[call] = "fs.read_file"
 			return Type{Name: resultType}
 		}
 		if base, ok := field.Object.(*parser.NameExpr); ok && c.osAliases[base.Span.File][base.Name] {

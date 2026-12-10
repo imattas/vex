@@ -70,6 +70,11 @@ int64_t vexrt_time_wall_ns(void);
 /* Sleeps for the requested nonnegative nanosecond interval. Returns 0 on
    completion or the errno value for a non-interruption failure. */
 int32_t vexrt_time_sleep_ns(uint64_t duration);
+/* Reads one complete byte-oriented file into managed storage. The caller's
+   limit is inclusive; a larger file returns EFBIG instead of truncating. The
+   byte path must not contain NUL and is limited to PATH_MAX - 1 bytes. */
+int32_t vexrt_fs_read_file(const unsigned char *path_data, size_t path_start,
+                           size_t path_len, uint64_t max_bytes, VexString *out);
 /* Reads up to capacity bytes from stdin. Returns a byte count (0 for EOF or
    zero capacity), or the negated errno value on failure. */
 int64_t vexrt_io_read_some(void *buffer, uint64_t capacity);

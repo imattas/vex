@@ -1,0 +1,22 @@
+module fs_read_file_zero_limit
+import "std/fs" as filesystem
+import "std/io" as io
+import "std/os" as process
+fn main() {
+    match process.argument(1u64) {
+        Some(raw_path) => {
+            let path = raw_path[1..]
+            match filesystem.read_file(path, 0u64) {
+                Ok(_) => {
+                    io.println("empty file")
+                }
+                Err(code) => {
+                    io.println(code)
+                }
+            }
+        }
+        None => {
+            io.println("missing path")
+        }
+    }
+}

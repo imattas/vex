@@ -1,0 +1,12 @@
+module fs_read_file
+import "std/fs" as filesystem
+import "std/io" as io
+fn main() {
+    let result = filesystem.read_file(b"README.md", 1024u64)
+    match result {
+        Ok(_) => {}
+        Err(code) => {
+            io.println(code)
+        }
+    }
+}

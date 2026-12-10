@@ -347,6 +347,37 @@ fn bad() { let value = os.environment(42) }
 	}
 }
 
+func TestStdFSReadFileUsesBoundedBytePathsAndResults(t *testing.T) {
+	valid := `module main
+import "std/fs" as files
+fn read(path: []byte, limit: u64) -> Result<[]byte, i32> { return files.read_file(path, limit) }
+`
+	if diagnostics := checkText(valid); len(diagnostics) != 0 {
+		t.Fatalf("std.fs.read_file rejected byte paths and an explicit limit: %+v", diagnostics)
+	}
+	if diagnostics := checkTextWithOptions(valid, CheckOptions{WarnUnusedLocals: true}); hasDiagnostic(diagnostics, "VX-T093") {
+		t.Fatalf("used std/fs import reported unused: %+v", diagnostics)
+	}
+	for _, invalid := range []struct{ source, code string }{
+		{`module main
+import "std/fs"
+fn bad() { let result = fs.read_file() }
+`, "VX-T020"},
+		{`module main
+import "std/fs"
+fn bad() { let result = fs.read_file("path", 1u64) }
+`, "VX-T027"},
+		{`module main
+import "std/fs"
+fn bad(path: []byte) { let result = fs.read_file(path, 1i32) }
+`, "VX-T027"},
+	} {
+		if diagnostics := checkText(invalid.source); !hasDiagnostic(diagnostics, invalid.code) {
+			t.Errorf("invalid std.fs.read_file diagnostics = %+v, want %s", diagnostics, invalid.code)
+		}
+	}
+}
+
 func TestStdCryptoRandomBytesRequiresMutableByteSlice(t *testing.T) {
 	valid := `module main
 import "std/crypto" as secure

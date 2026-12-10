@@ -71,6 +71,23 @@ run_case_with_args() {
   report_pass "$name"
 }
 
+run_case_with_args_release() {
+  local name="$1" source="$2" expected="$3" stress="$4" binary="$tmp/$1" actual
+  shift 4
+  selected "$name" || return 0
+  "$vex" build "$root/tests/runtime/$source" --profile=release --no-cache --out="$binary" >/dev/null
+  if [[ "$stress" == "1" ]]; then
+    actual="$(VEX_GC_STRESS=1 "$binary" "$@")"
+  else
+    actual="$("$binary" "$@")"
+  fi
+  if [[ "$actual" != "$expected" ]]; then
+    printf '%s: expected output %q, got %q\n' "$name" "$expected" "$actual" >&2
+    exit 1
+  fi
+  report_pass "$name"
+}
+
 run_case_with_env() {
   local name="$1" source="$2" expected="$3" stress="$4" binary="$tmp/$1" actual
   selected "$name" || return 0
@@ -306,6 +323,25 @@ run_case_stdin io_read_some io_read_some.vx 'xy' $'2\n120\n121'
 run_case_stdin io_read_some_eof io_read_some.vx '' '0'
 run_case crypto_random_bytes crypto_random_bytes.vx 'random ok'
 run_case crypto_random_bytes_gc_stress crypto_random_bytes.vx 'random ok' 1
+
+fs_binary="$tmp/fs_read_file"$'\377'".bin"
+fs_over="$tmp/fs_read_file_over.bin"
+fs_missing="$tmp/fs_read_file_missing.bin"
+fs_empty="$tmp/fs_read_file_empty.bin"
+fs_zero_nonempty="$tmp/fs_read_file_zero_nonempty.bin"
+printf '\377\000A\200' > "$fs_binary"
+printf '\377\000A\200x' > "$fs_over"
+: > "$fs_empty"
+printf '\000' > "$fs_zero_nonempty"
+run_case_with_args fs_read_file fs_read_file.vx $'read 65\n255\n0\n65\n128' 0 "x$fs_binary"
+run_case_with_args fs_read_file_gc_stress fs_read_file.vx $'read 65\n255\n0\n65\n128' 1 "x$fs_binary"
+run_case_with_args fs_read_file_over_limit fs_read_file.vx '27' 0 "x$fs_over"
+run_case_with_args fs_read_file_missing fs_read_file.vx '2' 0 "x$fs_missing"
+run_case_with_args fs_read_file_empty_zero_limit fs_read_file_zero_limit.vx 'empty file' 0 "x$fs_empty"
+run_case_with_args fs_read_file_nonempty_zero_limit fs_read_file_zero_limit.vx '27' 0 "x$fs_zero_nonempty"
+run_case_with_args_release fs_read_file_release fs_read_file.vx $'read 65\n255\n0\n65\n128' 0 "x$fs_binary"
+run_case_with_args_release fs_read_file_release_gc_stress fs_read_file.vx $'read 65\n255\n0\n65\n128' 1 "x$fs_binary"
+run_case_with_args_release fs_read_file_over_limit_release fs_read_file.vx '27' 0 "x$fs_over"
 
 run_panic i32_overflow_debug i32_overflow.vx debug
 run_panic i32_overflow_release i32_overflow.vx release
