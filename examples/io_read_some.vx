@@ -1,5 +1,5 @@
 module io_read_some
 import "std/io"
-fn read_chunk(buffer: [] mut byte) -> Result<u64, i32> {
+fn read_chunk(buffer: []mut byte) -> Result<u64, i32> {
     return io.read_some(buffer)
 }

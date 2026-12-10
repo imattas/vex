@@ -1,5 +1,5 @@
 module crypto_random_bytes
 import "std/crypto"
-fn fill(buffer: [] mut byte) -> Result<void, i32> {
+fn fill(buffer: []mut byte) -> Result<void, i32> {
     return crypto.random_bytes(buffer)
 }

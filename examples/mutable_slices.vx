@@ -1,0 +1,10 @@
+module mutable_slices
+import "std/io"
+fn increment(values: []mut i32) {
+    values[0] += 1
+}
+fn main() {
+    var values: [1] i32 = [41]
+    increment(values[..])
+    io.println(values[0])
+}

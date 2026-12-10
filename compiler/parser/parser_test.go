@@ -528,6 +528,24 @@ func TestParsesNestedGenericTypesAndUnit(t *testing.T) {
 	}
 }
 
+func TestParsesCanonicalMutableSliceType(t *testing.T) {
+	program, diagnostics := parse(t, "module main\nfn write(values: []mut i32) {}\n")
+	if len(diagnostics) != 0 {
+		t.Fatalf("mutable slice type parse diagnostics: %+v", diagnostics)
+	}
+	function := program.Declarations[0].(*Function)
+	if got := function.Parameters[0].Type; got != "[]mut i32" {
+		t.Fatalf("mutable slice type = %q, want []mut i32", got)
+	}
+}
+
+func TestRejectsMutableSliceWithoutElementType(t *testing.T) {
+	_, diagnostics := parse(t, "module main\nfn write(values: []mut) {}\n")
+	if len(diagnostics) == 0 {
+		t.Fatal("mutable slice type without an element type was accepted")
+	}
+}
+
 func TestParseDoesNotMutateLexedTokensWhenSplittingGenericClosers(t *testing.T) {
 	tokens, lexDiagnostics := lexer.Lex(source.New("nested-generic.vx", []byte("module main\ntype Nested = Option<Result<i32, str>>\n")))
 	if len(lexDiagnostics) != 0 {

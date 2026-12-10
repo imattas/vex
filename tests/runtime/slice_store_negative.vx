@@ -1,5 +1,5 @@
 module slice_store_negative
-fn set(items: [] mut i32) {
+fn set(items: []mut i32) {
     items[-1] = 9
 }
 fn main() {

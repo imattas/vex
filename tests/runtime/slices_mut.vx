@@ -1,10 +1,10 @@
 module slices_mut
 import "std/io"
-fn update(items: [] mut i32) {
+fn update(items: []mut i32) {
     items[0] = 7
     items[1] += 5
 }
-fn update_middle(items: [] mut i32) {
+fn update_middle(items: []mut i32) {
     let middle = items[1..3]
     var count: i32 = 0
     while count < 30000 {
@@ -13,7 +13,7 @@ fn update_middle(items: [] mut i32) {
     items[1..2][0] += 10
     middle[1] += 2
 }
-fn readonly(items: [] mut i32) -> [] i32 {
+fn readonly(items: []mut i32) -> [] i32 {
     return items[..]
 }
 fn main() {

@@ -3,7 +3,7 @@ import "std/io"
 fn at(values: [3] i32, index: i32) -> i32 {
     return values[index]
 }
-fn sum(values: [] mut i32) -> i32 {
+fn sum(values: []mut i32) -> i32 {
     var total: i32 = 0
     for index in 0i32..3i32 {
         total += values[index]

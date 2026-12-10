@@ -155,12 +155,12 @@ func TestFormatPreservesQualifiedGenericEnumVariants(t *testing.T) {
 }
 
 func TestFormatPreservesMutableSliceReadCall(t *testing.T) {
-	input := []byte("module reader\nimport \"std/io\" as input\nfn read(buffer:[]mut byte)->Result<u64,i32>{return input.read_some(buffer)}\n")
+	input := []byte("module reader\nimport \"std/io\" as input\nfn read(buffer:[] mut byte)->Result<u64,i32>{return input.read_some(buffer)}\n")
 	formatted, diagnostics := Format(source.New("io-read-some.vx", input))
 	if len(diagnostics) != 0 {
 		t.Fatalf("io.read_some formatting diagnostics: %+v", diagnostics)
 	}
-	if !bytes.Contains(formatted, []byte("buffer: [] mut byte")) || !bytes.Contains(formatted, []byte("input.read_some(buffer)")) {
+	if !bytes.Contains(formatted, []byte("buffer: []mut byte")) || !bytes.Contains(formatted, []byte("input.read_some(buffer)")) {
 		t.Fatalf("formatter lost mutable slice capability or explicit input call:\n%s", formatted)
 	}
 	again, diagnostics := Format(source.New("formatted.vx", formatted))
@@ -1097,7 +1097,7 @@ func TestFormatPreservesExplicitSliceViewsAtCalls(t *testing.T) {
 	if len(diagnostics) != 0 {
 		t.Fatalf("slice-view formatting diagnostics: %+v", diagnostics)
 	}
-	for _, want := range []string{"first(values[..])", "set(values[0..1])", "items: [] i32", "items: [] mut i32"} {
+	for _, want := range []string{"first(values[..])", "set(values[0..1])", "items: [] i32", "items: []mut i32"} {
 		if !bytes.Contains(formatted, []byte(want)) {
 			t.Errorf("formatted source missing %q:\n%s", want, formatted)
 		}

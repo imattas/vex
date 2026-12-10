@@ -117,10 +117,10 @@ Decisions below record implementation calls made while following the current des
 
 ## D-0013 — Keep `[]mut T` as the current writable slice spelling
 
-- **Status:** Open; current implementation retained.
-- **Context:** The slice design section calls the writable buffer spelling open, but earlier type rules and current implementation use `[]mut T` for writable views.
-- **Proposal:** Continue using explicit `[]mut T` in implemented syntax and examples pending a draft decision. Do not introduce a second spelling.
-- **Cost if wrong:** A future accepted spelling may require migration or a compatibility period.
+- **Status:** Resolved by D-0169.
+- **Context:** The slice design section previously called the writable buffer spelling open, while existing type rules and implementation used `[]mut T`.
+- **Decision:** See D-0169 for the adopted draft spelling and capability rules.
+- **Cost if wrong:** Changing the draft spelling later may require migration or a compatibility period.
 
 Draft-aligned examples for D-0011:
 
@@ -1376,3 +1376,10 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 - **Decision:** Add `fs.read_file(path: []byte, max_bytes: u64) -> Result<[]byte, i32>`. Keep paths and results byte-oriented. Reject embedded NUL with `EINVAL`, overlong paths with `ENAMETOOLONG`, unrepresentable requested limits with `EOVERFLOW`, non-regular files with `EINVAL`, and files larger than the caller's inclusive limit with `EFBIG`; use a one-byte probe at the limit to distinguish exact fit from overflow, including when the limit is zero. Open with `O_NONBLOCK` and verify file type before reading so a FIFO cannot block indefinitely. Retry interrupted reads and accept short reads. Close every opened descriptor; report read/size errors before close errors, and do not retry `close` after `EINTR`. Run blocking syscalls in the runtime's blocked-safe state.
 - **Verification:** Standard module, semantic positive/negative diagnostics, formatter, MIR verifier, LLVM result lowering, C syscall-seam, and native binary tests cover raw byte paths/data, nonzero path offsets, EINTR/short reads, exact and exceeded limits, zero limit, empty/missing files, errno precedence, close behavior, and GC stress in debug and release. Runtime/compiler ABI advances to 11.
 - **Limit:** This does not provide streaming reads, directory/path operations, metadata, atomic replacement, or non-Linux support. The API and errno choices are provisional and do not ratify `design.md`.
+
+## D-0169 — Adopt explicit mutable slice type syntax
+
+- **Status:** Adopted in the design draft; compiler behavior already supported the spelling.
+- **Context:** The parser and standard-library APIs used `[]mut T`, but the EBNF and Reader prose left writable-buffer syntax open. The formatter emitted `[] mut T`, creating a second visual spelling for the same type.
+- **Decision:** Make `[]mut T` the canonical writable slice type spelling and `[]T` the read-only slice type. A mutable slice requires a mutable source; weakening it to read-only requires an explicit range expression. Mutable slices may alias within one task and do not imply exclusive borrowing. Do not add another mutable-slice spelling.
+- **Verification:** Parser positive/negative tests cover the type form; formatter tests require `[]mut T` and idempotence; semantic examples show mutable writes from `var` storage and reject mutable views from `let` storage. Existing native slice fixtures continue to verify mutation and alias behavior.

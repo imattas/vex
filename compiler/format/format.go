@@ -245,6 +245,9 @@ func printTokens(tokens []lexer.Token, sourceText []byte) []byte {
 		}
 
 		space := needsSpace(previous, token.Kind)
+		if token.Kind == lexer.Mut && previous == lexer.RBracket && index >= 2 && tokens[index-2].Kind == lexer.LBracket {
+			space = false
+		}
 		if isOperator(token.Kind) && prefixOperators[index] && isOperator(previous) && !prefixOperators[index-1] {
 			space = true
 		}

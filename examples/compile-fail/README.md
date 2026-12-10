@@ -23,6 +23,11 @@ byte path and an explicit `u64` size limit.
 Expected diagnostic: `VX-T027`, because `std/fs.read_file` takes a byte-slice
 path and a `u64` limit, not a UTF-8 string and signed integer.
 
+## `mutable_slice_requires_mutable_source.vx`
+
+Expected diagnostic: `VX-T009`, because a `[]mut T` view cannot be created from
+an immutable fixed-array binding.
+
 ## `enum_payload_bool_incomplete.vx`
 
 Expected diagnostic: `VX-T065`, because `Maybe.Pair(true, true)` is not covered.

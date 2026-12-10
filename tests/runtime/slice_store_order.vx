@@ -4,7 +4,7 @@ fn rhs() -> i32 {
     io.println("rhs ran")
     return 9
 }
-fn set(items: [] mut i32) {
+fn set(items: []mut i32) {
     items[2] = rhs()
 }
 fn main() {

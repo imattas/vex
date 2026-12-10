@@ -1,0 +1,8 @@
+module mutable_slice_requires_mutable_source
+fn overwrite(values: []mut i32) {
+    values[0] = 1
+}
+fn main() {
+    let values: [1] i32 = [0]
+    overwrite(values[..])
+}

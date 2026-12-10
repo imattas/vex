@@ -141,7 +141,7 @@ block       = "{" { statement } "}" ;
 statement   = binding | assignment | returnStmt | deferStmt | loopStmt | ifStmt | matchStmt | expr terminator | block ;
 binding     = ( "let" | "var" ) pattern [ ":" type ] [ "=" expr ] terminator ;
 returnStmt  = "return" [ expr ] terminator ;
-type        = path [ typeArgs ] | "[]" type | "[" integer "]" type | "ref" [ "mut" ] type | tupleType | functionType ;
+type        = path [ typeArgs ] | "[]" [ "mut" ] type | "[" integer "]" type | "ref" [ "mut" ] type | tupleType | functionType ;
 separator   = "," | terminator ;
 terminator  = ";" ;
 ```
@@ -167,7 +167,8 @@ This is a structural grammar sketch; expression precedence, contextual disambigu
 | void | Unit type; sole value `()` |
 | never | Uninhabited type, coercible to any type |
 | [N]T | Fixed-size value array, N compile-time nonnegative integer |
-| []T | Fixed-length managed slice view; element mutation requires mutable access |
+| []T | Read-only fixed-length managed slice view |
+| []mut T | Mutable fixed-length managed slice view |
 | (A,B) | Tuple, structural value type |
 | fn(A)->B | Function value, optionally carrying a closure environment |
 | ref T / ref mut T | Non-null managed shared/read-write reference |
@@ -176,7 +177,7 @@ This is a structural grammar sketch; expression precedence, contextual disambigu
 
 `List<T>` and `Map<K,V>` are standard-library managed collection types, not magical built-ins. There is no universal null literal. `Option<ref T>` may use a null pointer niche internally, but no safe program can observe null as `ref T`. `void` and `()` denote the same type. A one-element tuple requires a trailing comma. Arrays, tuples, enums and structs are copied by value; references, slices and collection handles copy their handle, not their backing storage. Copying a value containing handles therefore does not deep-copy the graph.
 
-Fixed arrays are not implicitly converted to slice parameters. Form an explicit view at the call site, for example `consume(values[..])`; this makes view creation visible even when the view can escape and requires managed backing storage. A mutable slice view requires a mutable source. Direct array iteration remains supported.
+Fixed arrays are not implicitly converted to slice parameters. Form an explicit view at the call site, for example `consume(values[..])`; this makes view creation visible even when the view can escape and requires managed backing storage. `[]T` is read-only through that view; `[]mut T` permits writes and requires a mutable source. A mutable slice may be explicitly weakened to `[]T` with a range expression; no implicit capability conversion occurs. Mutable slices may alias within one task and are not exclusive borrows. Direct array iteration remains supported.
 
 ### 4.2 Bindings, scope and initialization
 
@@ -422,9 +423,9 @@ The standard library is versioned with the language toolchain. Public APIs retur
 | std/log | Structured logging with redaction hooks | 0.4 |
 | std/compress | Bounded gzip/deflate integration | Later |
 
-Reader API: `read(self: ref mut Self, into: []byte) -> Result<int, io.Error>` uses a writable buffer capability (the exact mutable slice spelling is an open syntax issue). Return zero for EOF when buffer is nonempty, short reads permitted. Writer may report short writes; `write_all` loops until complete or error and detects zero progress. No unbounded read-all for untrusted input without explicit limit. Files expose `open`, `read`, `write`, `flush`, `close`; close idempotent, subsequent operations report Closed. Atomic replacement writes a temporary file in destination directory, flushes as requested, renames, and distinguishes atomic visibility from crash durability. Paths are OS-specific values, not necessarily UTF-8 on Unix. Subprocess APIs take argument arrays; no shell by default. Environment changes are child-specific; global mutation deferred.
+Reader API: `read(self: ref mut Self, into: []mut byte) -> Result<int, io.Error>` uses an explicit writable buffer capability. Return zero for EOF when buffer is nonempty, short reads permitted. Writer may report short writes; `write_all` loops until complete or error and detects zero progress. No unbounded read-all for untrusted input without explicit limit. Files expose `open`, `read`, `write`, `flush`, `close`; close idempotent, subsequent operations report Closed. Atomic replacement writes a temporary file in destination directory, flushes as requested, renames, and distinguishes atomic visibility from crash durability. Paths are OS-specific values, not necessarily UTF-8 on Unix. Subprocess APIs take argument arrays; no shell by default. Environment changes are child-specific; global mutation deferred.
 
-The bootstrap compiler currently implements a narrower explicit subset: `io.read_some(buffer: []mut byte) -> Result<u64, i32>` reads once from stdin, retries interrupted calls, permits short reads, and uses zero for EOF; `io.write_all(str) -> Result<void, i32>` and `io.write_all_stderr(str) -> Result<void, i32>` write text fully to stdout or stderr; `io.write_all_bytes(bytes: []byte) -> Result<void, i32>` writes a byte slice unchanged to stdout, including NUL and non-UTF-8 bytes. The provisional `fs.read_file(path: []byte, max_bytes: u64) -> Result<[]byte, i32>` reads a raw-byte path into memory with an explicit inclusive size limit, returning `EFBIG` if the file exceeds the limit. Full writes retry interruptions, handle closed pipes without terminating the process via `SIGPIPE`, and return OS errno values through the typed result. A mutable source must be passed through an explicit read-only slice expression when writing bytes. These concrete operations do not settle the general Reader/Writer API or the still-open mutable-slice spelling for that API.
+The bootstrap compiler currently implements a narrower explicit subset: `io.read_some(buffer: []mut byte) -> Result<u64, i32>` reads once from stdin, retries interrupted calls, permits short reads, and uses zero for EOF; `io.write_all(str) -> Result<void, i32>` and `io.write_all_stderr(str) -> Result<void, i32>` write text fully to stdout or stderr; `io.write_all_bytes(bytes: []byte) -> Result<void, i32>` writes a byte slice unchanged to stdout, including NUL and non-UTF-8 bytes. The provisional `fs.read_file(path: []byte, max_bytes: u64) -> Result<[]byte, i32>` reads a raw-byte path into memory with an explicit inclusive size limit, returning `EFBIG` if the file exceeds the limit. Full writes retry interruptions, handle closed pipes without terminating the process via `SIGPIPE`, and return OS errno values through the typed result. A mutable source must be passed through an explicit read-only slice expression when writing bytes. General Reader/Writer objects and other filesystem operations remain unimplemented.
 
 The current `std/time` implementation exposes `monotonic_ns() -> i64` and `wall_time_ns() -> i64`. Both return signed nanoseconds. Monotonic values have an unspecified origin and are for measuring elapsed time; wall-clock values use the Unix epoch. A clock failure or a timestamp outside the signed nanosecond range is a fatal runtime invariant. The bootstrap compiler also implements `sleep_ns(duration: u64) -> Result<void, i32>`: the input is an explicit nanosecond count, interrupted sleeps resume for the remaining interval, and other OS failures return their errno value. It also provides the nominal `time.Duration` scalar, `duration_ns(u64) -> time.Duration`, `duration_as_ns(time.Duration) -> u64`, checked `duration_add` and `duration_sub` returning `Option<time.Duration>`, and `sleep(time.Duration) -> Result<void, i32>`. The constructor and accessor make the nanosecond unit explicit; checked arithmetic reports overflow or underflow as `None`. These signatures and the scalar representation are implementation choices for the draft, not ratified public API. Calendar conversion and timezone handling remain planned work.
 
