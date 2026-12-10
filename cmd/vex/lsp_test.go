@@ -3,12 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"vex/compiler/source"
@@ -79,17 +81,75 @@ func TestLSPTranscriptPublishesVersionedDiagnosticsAndFormats(t *testing.T) {
 	if changeParams["version"] != float64(5) || len(changeParams["diagnostics"].([]any)) != 0 {
 		t.Fatalf("valid version 5 edit should replace diagnostics after ignoring stale version 3: %#v", changeParams)
 	}
-	semanticResult := messages[3]["result"].(map[string]any)
+	semanticResult := lspResponseByID(t, messages, 2)["result"].(map[string]any)
 	if len(semanticResult["data"].([]any)) == 0 {
 		t.Fatalf("semantic-token request returned no data: %#v", semanticResult)
 	}
-	edits := messages[4]["result"].([]any)
+	edits := lspResponseByID(t, messages, 3)["result"].([]any)
 	if len(edits) != 1 || !strings.Contains(edits[0].(map[string]any)["newText"].(string), "fn main() {") {
 		t.Fatalf("formatting result = %#v", edits)
 	}
-	if messages[5]["id"] != float64(4) || messages[5]["result"] != nil {
-		t.Fatalf("shutdown response = %#v", messages[5])
+	shutdown := lspResponseByID(t, messages, 4)
+	if shutdown["result"] != nil {
+		t.Fatalf("shutdown response = %#v", shutdown)
 	}
+}
+
+func TestLSPCancelRequestReturnsRequestCancelled(t *testing.T) {
+	uri := "file:///C:/work/cancel.vx"
+	var first, remaining bytes.Buffer
+	writeTestLSPMessage(&first, fmt.Sprintf(`{"jsonrpc":"2.0","id":21,"method":"textDocument/definition","params":{"textDocument":{"uri":%q},"position":{"line":0,"character":0}}}`, uri))
+	for _, message := range []string{
+		`{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":21}}`,
+		`{"jsonrpc":"2.0","id":22,"method":"shutdown","params":null}`,
+		`{"jsonrpc":"2.0","method":"exit","params":null}`,
+	} {
+		writeTestLSPMessage(&remaining, message)
+	}
+	requestStarted := make(chan struct{})
+	server := &languageServer{
+		in:  bufio.NewReader(io.MultiReader(bytes.NewReader(first.Bytes()), requestGateReader{started: requestStarted, reader: bytes.NewReader(remaining.Bytes())})),
+		out: &bytes.Buffer{}, documents: map[string]*lspDocument{uri: {uri: uri, version: 1, text: []byte("module app\nfn main() {}\n")}},
+		writeMu: &sync.Mutex{}, requestMu: &sync.Mutex{}, requestCancels: make(map[string]context.CancelFunc),
+		requestWG: &sync.WaitGroup{}, requestSlots: make(chan struct{}, maxLSPConcurrentRequests), asyncErrMu: &sync.Mutex{},
+		requestGate: func(ctx context.Context) { close(requestStarted); <-ctx.Done() },
+	}
+	if err := runLanguageServerLoop(server); err != nil {
+		t.Fatalf("language server loop: %v", err)
+	}
+	messages := readLSPNotifications(t, bufio.NewReader(server.out.(*bytes.Buffer)))
+	if len(messages) != 2 {
+		t.Fatalf("response count = %d, want canceled request and shutdown: %#v", len(messages), messages)
+	}
+	cancelled := lspResponseByID(t, messages, 21)
+	if cancelled["error"].(map[string]any)["code"] != float64(-32800) {
+		t.Fatalf("canceled request response = %#v, want RequestCancelled (-32800)", cancelled)
+	}
+	shutdown := lspResponseByID(t, messages, 22)
+	if shutdown["result"] != nil {
+		t.Fatalf("shutdown response = %#v, want null result", shutdown)
+	}
+}
+
+type requestGateReader struct {
+	started <-chan struct{}
+	reader  *bytes.Reader
+}
+
+func (r requestGateReader) Read(p []byte) (int, error) {
+	<-r.started
+	return r.reader.Read(p)
+}
+
+func lspResponseByID(t *testing.T, messages []map[string]any, id int) map[string]any {
+	t.Helper()
+	for _, message := range messages {
+		if message["id"] == float64(id) {
+			return message
+		}
+	}
+	t.Fatalf("JSON-RPC response with id %d not found: %#v", id, messages)
+	return nil
 }
 
 func TestLSPIncrementalChangesUseUTF16Coordinates(t *testing.T) {
@@ -298,15 +358,15 @@ func TestLSPCompletionProtocolUsesCurrentDocumentDeclarations(t *testing.T) {
 	if caps["completionProvider"] == nil {
 		t.Fatalf("completion capability missing: %#v", caps)
 	}
-	items := messages[2]["result"].([]any)
+	items := lspResponseByID(t, messages, 2)["result"].([]any)
 	if len(items) != 3 || items[0].(map[string]any)["label"] != "almost" || items[1].(map[string]any)["label"] != "alpha" || items[2].(map[string]any)["label"] != "alpine" {
 		t.Fatalf("completion items = %#v, want sorted visible almost, alpha and alpine, excluding nested alien and alone", items)
 	}
-	if got := messages[3]["result"].([]any); len(got) != 0 {
+	if got := lspResponseByID(t, messages, 3)["result"].([]any); len(got) != 0 {
 		t.Fatalf("out of document position should have no suggestions, got %#v", got)
 	}
-	if messages[4]["error"].(map[string]any)["code"] != float64(-32602) {
-		t.Fatalf("malformed completion request response = %#v", messages[4])
+	if lspResponseByID(t, messages, 4)["error"].(map[string]any)["code"] != float64(-32602) {
+		t.Fatalf("malformed completion request response = %#v", lspResponseByID(t, messages, 4))
 	}
 }
 
@@ -532,7 +592,7 @@ func TestLSPHoverReturnsResolvedLocalTypeAndUTF16Range(t *testing.T) {
 	if caps["hoverProvider"] != true {
 		t.Fatalf("hover capability missing: %#v", caps)
 	}
-	hover := messages[2]["result"].(map[string]any)
+	hover := lspResponseByID(t, messages, 2)["result"].(map[string]any)
 	contents := hover["contents"].(map[string]any)
 	if !strings.Contains(contents["value"].(string), "answer: i32") {
 		t.Fatalf("hover content = %#v, want resolved local type", contents)
@@ -543,7 +603,7 @@ func TestLSPHoverReturnsResolvedLocalTypeAndUTF16Range(t *testing.T) {
 	if start["line"] != float64(3) || start["character"] != float64(11) || end["line"] != float64(3) || end["character"] != float64(17) {
 		t.Fatalf("hover range = %#v, want line 3 characters 11 through 17", rangeValue)
 	}
-	declarationHover, ok := messages[3]["result"].(map[string]any)
+	declarationHover, ok := lspResponseByID(t, messages, 3)["result"].(map[string]any)
 	if !ok {
 		t.Fatalf("declaration hover returned no result: %#v", messages[3])
 	}
@@ -557,7 +617,7 @@ func TestLSPHoverReturnsResolvedLocalTypeAndUTF16Range(t *testing.T) {
 	if declarationStart["line"] != float64(2) || declarationStart["character"] != float64(8) || declarationEnd["line"] != float64(2) || declarationEnd["character"] != float64(14) {
 		t.Fatalf("declaration hover range = %#v, want line 2 characters 8 through 14", declarationRange)
 	}
-	if messages[4]["error"].(map[string]any)["code"] != float64(-32602) {
+	if lspResponseByID(t, messages, 4)["error"].(map[string]any)["code"] != float64(-32602) {
 		t.Fatalf("malformed hover request response = %#v", messages[4])
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -27,6 +29,8 @@ import (
 
 const maxLSPMessageBytes = 16 << 20
 const maxLSPOpenDocumentBytes = 64 << 20
+const maxLSPInFlightRequests = 64
+const maxLSPConcurrentRequests = 4
 
 type lspDocument struct {
 	uri     string
@@ -47,6 +51,16 @@ type languageServer struct {
 	shutdown         bool
 	exited           bool
 	writeErr         error
+	requestContext   context.Context
+	writeMu          *sync.Mutex
+	requestMu        *sync.Mutex
+	requestCancels   map[string]context.CancelFunc
+	requestWG        *sync.WaitGroup
+	requestSlots     chan struct{}
+	asyncErrMu       *sync.Mutex
+	asyncErr         error
+	stopping         bool
+	requestGate      func(context.Context)
 }
 
 const (
@@ -92,28 +106,217 @@ func runLanguageServerWithOpenDocumentLimit(input io.Reader, output io.Writer, o
 }
 
 func runLanguageServerWithResourceLimits(input io.Reader, output io.Writer, openDocumentLimit int64, openDocumentCountLimit int) error {
-	server := &languageServer{in: bufio.NewReader(input), out: output, documents: make(map[string]*lspDocument), maxOpenDocumentBytes: openDocumentLimit, maxOpenDocuments: openDocumentCountLimit}
+	server := &languageServer{
+		in: bufio.NewReader(input), out: output, documents: make(map[string]*lspDocument),
+		maxOpenDocumentBytes: openDocumentLimit, maxOpenDocuments: openDocumentCountLimit,
+		writeMu: &sync.Mutex{}, requestMu: &sync.Mutex{}, requestCancels: make(map[string]context.CancelFunc),
+		requestWG: &sync.WaitGroup{}, requestSlots: make(chan struct{}, maxLSPConcurrentRequests), asyncErrMu: &sync.Mutex{},
+	}
+	return runLanguageServerLoop(server)
+}
+
+func runLanguageServerLoop(server *languageServer) error {
 	for {
 		message, err := readLSPMessage(server.in)
 		if errors.Is(err, io.EOF) {
-			return nil
+			server.stopRequests()
+			server.requestWG.Wait()
+			return server.takeAsyncError()
 		}
 		if err != nil {
+			server.stopRequests()
+			server.requestWG.Wait()
 			return err
 		}
+		var envelope lspEnvelope
+		if json.Unmarshal(message, &envelope) == nil {
+			if envelope.Method == "$/cancelRequest" {
+				server.cancelRequest(envelope.Params)
+				continue
+			}
+			if envelope.Method == "shutdown" {
+				server.requestWG.Wait()
+				if err := server.takeAsyncError(); err != nil {
+					return err
+				}
+			}
+			if envelope.IDPresent() && asynchronousLSPMethod(envelope.Method) {
+				if err := server.dispatchRequest(message, envelope.ID); err != nil {
+					return err
+				}
+				if err := server.takeAsyncError(); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		if err := server.handle(message); err != nil {
+			server.stopRequests()
+			server.requestWG.Wait()
+			return err
+		}
+		if err := server.takeAsyncError(); err != nil {
 			return err
 		}
 		if server.writeErr != nil {
+			server.stopRequests()
+			server.requestWG.Wait()
 			return server.writeErr
 		}
 		if server.exited {
+			server.stopRequests()
+			server.requestWG.Wait()
+			if err := server.takeAsyncError(); err != nil {
+				return err
+			}
 			if !server.shutdown {
 				return fmt.Errorf("received exit before shutdown")
 			}
 			return nil
 		}
 	}
+}
+
+func (message *lspEnvelope) IDPresent() bool {
+	return len(message.ID) != 0 && !bytes.Equal(bytes.TrimSpace(message.ID), []byte("null"))
+}
+
+func asynchronousLSPMethod(method string) bool {
+	switch method {
+	case "textDocument/formatting", "textDocument/semanticTokens/full", "textDocument/definition", "textDocument/completion", "textDocument/hover", "textDocument/references", "textDocument/rename":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *languageServer) dispatchRequest(data []byte, id json.RawMessage) error {
+	key := string(bytes.TrimSpace(id))
+	s.requestMu.Lock()
+	if s.stopping {
+		s.requestMu.Unlock()
+		return nil
+	}
+	if _, duplicate := s.requestCancels[key]; duplicate {
+		s.requestMu.Unlock()
+		return s.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32600, "message": "Duplicate request id"}})
+	}
+	if len(s.requestCancels) >= maxLSPInFlightRequests {
+		s.requestMu.Unlock()
+		return s.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32002, "message": "Server request limit reached"}})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.requestCancels[key] = cancel
+	s.requestWG.Add(1)
+	s.requestMu.Unlock()
+
+	requestServer := *s
+	requestServer.documents = make(map[string]*lspDocument, len(s.documents))
+	for uri, document := range s.documents {
+		copyDocument := *document
+		copyDocument.text = append([]byte(nil), document.text...)
+		requestServer.documents[uri] = &copyDocument
+	}
+	requestServer.requestContext = ctx
+	go func() {
+		defer s.requestWG.Done()
+		defer s.finishRequest(key)
+		select {
+		case s.requestSlots <- struct{}{}:
+			defer func() { <-s.requestSlots }()
+		case <-ctx.Done():
+			s.writeCancelledRequest(id)
+			return
+		}
+		if s.requestGate != nil {
+			s.requestGate(ctx)
+		}
+		if ctx.Err() != nil {
+			s.writeCancelledRequest(id)
+			return
+		}
+		if err := requestServer.handle(data); err != nil {
+			s.storeAsyncError(err)
+		}
+	}()
+	return nil
+}
+
+func (s *languageServer) cancelRequest(params json.RawMessage) {
+	var payload struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if json.Unmarshal(params, &payload) != nil || len(payload.ID) == 0 {
+		return
+	}
+	key := string(bytes.TrimSpace(payload.ID))
+	s.requestMu.Lock()
+	cancel := s.requestCancels[key]
+	s.requestMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (s *languageServer) finishRequest(key string) {
+	s.requestMu.Lock()
+	cancel := s.requestCancels[key]
+	delete(s.requestCancels, key)
+	s.requestMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (s *languageServer) stopRequests() {
+	s.requestMu.Lock()
+	s.stopping = true
+	for _, cancel := range s.requestCancels {
+		cancel()
+	}
+	s.requestMu.Unlock()
+}
+
+func (s *languageServer) isStopping() bool {
+	if s.requestMu == nil {
+		return false
+	}
+	s.requestMu.Lock()
+	defer s.requestMu.Unlock()
+	return s.stopping
+}
+
+func (s *languageServer) writeCancelledRequest(id json.RawMessage) {
+	s.requestMu.Lock()
+	stopping := s.stopping
+	s.requestMu.Unlock()
+	if !stopping {
+		if err := s.write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32800, "message": "Request cancelled"}}); err != nil {
+			s.storeAsyncError(err)
+		}
+	}
+}
+
+func (s *languageServer) storeAsyncError(err error) {
+	if s.asyncErrMu == nil {
+		return
+	}
+	s.asyncErrMu.Lock()
+	if s.asyncErr == nil {
+		s.asyncErr = err
+	}
+	s.asyncErrMu.Unlock()
+}
+
+func (s *languageServer) takeAsyncError() error {
+	if s.asyncErrMu == nil {
+		return nil
+	}
+	s.asyncErrMu.Lock()
+	defer s.asyncErrMu.Unlock()
+	err := s.asyncErr
+	s.asyncErr = nil
+	return err
 }
 
 type lspEnvelope struct {
@@ -131,6 +334,12 @@ func (s *languageServer) handle(data []byte) error {
 	if message.JSONRPC != "2.0" || message.Method == "" {
 		if len(message.ID) != 0 {
 			return s.write(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{"code": -32600, "message": "Invalid Request"}})
+		}
+		return nil
+	}
+	if s.requestContext != nil && s.requestContext.Err() != nil {
+		if message.IDPresent() && !s.isStopping() {
+			return s.write(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{"code": -32800, "message": "Request cancelled"}})
 		}
 		return nil
 	}
@@ -159,8 +368,7 @@ func (s *languageServer) handle(data []byte) error {
 			},
 			"serverInfo": map[string]any{"name": "vex", "version": version},
 		}
-	case "initialized", "$/cancelRequest":
-		// No work is asynchronous; cancellation has no outstanding operation to stop.
+	case "initialized":
 	case "shutdown":
 		s.shutdown = true
 		response, result = true, nil
@@ -198,6 +406,13 @@ func (s *languageServer) handle(data []byte) error {
 			response = true
 			requestErr = &lspError{code: -32601, message: "Method not found"}
 		}
+	}
+	if s.requestContext != nil && s.requestContext.Err() != nil && message.IDPresent() {
+		if s.isStopping() {
+			return nil
+		}
+		requestErr = &lspError{code: -32800, message: "Request cancelled"}
+		result = nil
 	}
 	if len(message.ID) == 0 || !response {
 		return nil
@@ -2516,6 +2731,10 @@ func readLSPHeaderLine(reader *bufio.Reader, remaining int) (string, error) {
 }
 
 func (s *languageServer) write(message any) error {
+	if s.writeMu != nil {
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
+	}
 	data, err := json.Marshal(message)
 	if err != nil {
 		return err

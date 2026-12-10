@@ -1399,3 +1399,11 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 - **Decision:** Allow project loading to accept filesystem-path-keyed byte overlays. For source files in the loaded module graph, an overlay replaces disk contents and is subject to the same file-count and total-byte limits. LSP analysis supplies all currently open file buffers as overlays; unopened files remain disk-backed. Symlink checks, module graph resolution, and bounded loading remain in the existing loader.
 - **Consequences:** Imported-project diagnostics, definition, references and rename can use one consistent unsaved local import graph. Rename validation reloads the same graph with the proposed edits. The loader does not include arbitrary open files outside the reachable graph, and failed/incomplete project loads retain the existing same-directory fallback.
 - **Verification:** Session overlay tests, imported-module LSP diagnostics and rename with a dirty buffer, existing imported definition/reference tests, and full Go tests/vet.
+
+## D-0172 — Dispatch cancellable LSP requests on bounded workers
+
+- **Status:** Implemented as a provisional LSP protocol subset.
+- **Context:** The stdio server handled each request inline, so it could not read `$/cancelRequest` until the target request had already completed.
+- **Decision:** Dispatch document requests on a bounded worker pool, snapshot open documents at request receipt, serialize protocol writes, and keep notifications/cancellation processing on the input loop. Track request IDs and return JSON-RPC `-32800` (`RequestCancelled`) for canceled requests. Limit in-flight requests and active workers. On shutdown/exit, stop and join workers.
+- **Consequences:** Cancellation is observed while a request is queued or after its current compiler/frontend operation returns. Lexer/parser/type-check operations are not yet context-interruptible; canceled results are discarded, but CPU work in a synchronous frontend pass can continue to its boundary. This is not cancellation support for Vex tasks or standard-library I/O.
+- **Verification:** Protocol transcript regression cancels a confirmed in-flight request; request response IDs remain correct with out-of-order workers; targeted race-detector and full Go tests/vet cover concurrent dispatch and writes.
