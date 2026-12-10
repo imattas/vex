@@ -1,0 +1,18 @@
+module integer_range_patterns
+import "std/io"
+fn classify(value: i32) -> i32 {
+    return match value {
+        -10..0 => 1,
+        0..=10 => 2,
+        _ => 3,
+    }
+}
+fn main() -> i32 {
+    io.println(classify(-11))
+    io.println(classify(-10))
+    io.println(classify(-1))
+    io.println(classify(0))
+    io.println(classify(10))
+    io.println(classify(11))
+    return 0
+}

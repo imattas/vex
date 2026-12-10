@@ -1,0 +1,5 @@
+module text_byte_length_wrong_type
+import "std/text" as text
+fn main() {
+    let invalid = text.byte_length(42)
+}

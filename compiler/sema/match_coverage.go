@@ -154,6 +154,10 @@ func (c *checker) coverageAlternatives(expression parser.Expr, typ string, depth
 	}
 
 	switch node := expression.(type) {
+	case *parser.RangePattern:
+		// Integer domains are open-ended. Range patterns are checked by sema,
+		// but do not make the match exhaustive or prove later ranges unreachable.
+		return nil, false
 	case *parser.NameExpr:
 		if node.Name != "_" {
 			if spec, ok := nameVariant(node.Name); ok {

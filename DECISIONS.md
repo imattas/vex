@@ -82,7 +82,7 @@ Decisions below record implementation calls made while following the current des
 
 ## D-0009 — Represent slices as managed views with explicit write capability
 
-- **Status:** Implemented and verified for named fixed-array arguments, read-only and mutable exclusive range views, indexed mutation, dynamic bounds checks, and GC roots.
+- **Status:** Implemented and verified for named arrays and temporary fixed-array expressions creating read-only views; mutable views require mutable named array bindings. A Linux fixture also returns a view of a temporary string array, performs later managed allocations, and reads the escaped view in normal and GC-stress modes. Indexed mutation, dynamic bounds checks, and GC roots are covered.
 - **Context:** The design requires slices to carry a backing object, start and length with no hidden append capacity. It leaves writable-buffer syntax and alias rules open.
 - **Decision:** Lower `[]T` and `[]mut T` as `{ backing pointer, start, length }`. Passing an explicit range view of a named `[N]T` local to `[]T` promotes the array backing object; `[]mut T` additionally requires a mutable `var` array local. Writes through a mutable slice update the shared backing object; mutable range expressions are valid indexed-assignment targets. `value[start..end]` creates an exclusive, non-copying view; omitted bounds mean zero and the source length. Sub-slicing adds offsets and validates `0 <= start <= end <= len`. A mutable view may be weakened to `[]T` by an explicit range expression. Mutable slice values may alias; exclusive-borrow checking is not implemented.
 - **Cost if wrong:** Fixed arrays converted to slices require managed allocation; promotion avoids copying their contents. Aliased mutable views do not provide Rust-style exclusive access guarantees. A future borrow checker could narrow this capability rule.
@@ -384,8 +384,8 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 
 - **Status:** Implemented in the compiler subset; the design draft and this decision record the chosen rule, not a ratified language guarantee.
 - **Context:** The compiler previously accepted `first(values)` for a slice parameter and silently promoted the array to managed backing storage while constructing a view. The draft favors visible conversions and explicitly requires behavior to remain visible, but did not specify array-to-slice call syntax.
-- **Decision:** Require an explicit range/view expression at slice call sites (`first(values[..])`). A mutable view requires a mutable source. Evaluating the range expression performs the existing backing-array promotion. Direct array iteration remains supported. Calls with a raw array produce `VX-T027` and suggest an explicit view.
-- **Evidence:** Semantic tests cover ordinary and generic raw-array rejection, explicit read-only/mutable views, and immutable-source rejection. MIR tests cover explicit view construction and backing-array promotion. Runtime `.vx` fixtures now spell views explicitly; they are not executed as part of this change.
+- **Decision:** Require an explicit range/view expression at slice call sites (`first(values[..])` or `first([10i32, 20i32][..])`). Read-only views may use a temporary fixed array, whose value is stored in promoted backing storage. Mutable views require a mutable named source. Direct array iteration remains supported. Calls with a raw array produce `VX-T027` and suggest an explicit view.
+- **Evidence:** Semantic tests cover raw-array rejection, explicit named and temporary read-only views, and mutable temporary rejection. MIR tests assert promoted backing storage and successful verification. A Linux runtime fixture calls a function with a temporary view, allocates a managed string, then reads the view in normal and GC-stress runs. Formatter tests preserve temporary view syntax.
 
 ## D-0038 — Wrap long expression lists in the formatter
 
@@ -600,7 +600,7 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 - **Status:** Implemented for heap-promoted payload enums.
 - **Context:** Runtime ABI v3 already validates enum tags and scans the matching per-variant pointer map, but LLVM emitted flat maps for payload enums. Constructors zero inactive variant storage, making the flat maps safe but retaining stale inactive objects and leaving runtime tagged descriptors disconnected from compiler-generated values.
 - **Decision:** Emit a tagged `VexDescriptor` for a promoted payload enum. Derive each variant's managed pointer offsets from the exact LLVM aggregate layout, recursively including structs, arrays, strings and references inside payload fields. Emit an explicit tag offset and per-variant pointer table. Keep flat descriptors for ordinary structs, unit-only enums and other managed values. Preserve MIR's flat inline root maps because inactive enum payload storage is zero-initialized; do not conflate heap-object descriptors with stack-root liveness.
-- **Verification:** LLVM IR tests cover four distinct variant maps (direct reference, string, a reference nested through a struct, and two pointer leaves in a fixed array), tag offset and count, plus flat descriptors for a struct and unit enum. The existing runtime C harness verifies active variant survival and inactive variant reclamation under allocation stress. The complete 90-case Linux native suite exercises compiler-emitted payload enum descriptors, including GC-stress runs. Windows and WSL Linux pass `go test -count=1 ./...` and `go vet ./...`; `gofmt -d` and `git diff --check` are clean. WSL runs set `ulimit -c 0`.
+- **Verification:** LLVM IR tests cover four distinct variant maps (direct reference, string, a reference nested through a struct, and two pointer leaves in a fixed array), tag offset and count, plus flat descriptors for a struct and unit enum. The existing runtime C harness verifies active variant survival and inactive variant reclamation under allocation stress. The complete 145-case Linux native suite exercises compiler-emitted payload enum descriptors, including GC-stress runs. Windows and WSL Linux pass `go test -count=1 ./...` and `go vet ./...`; `gofmt -d` and `git diff --check` are clean. WSL runs set `ulimit -c 0`.
 - **Scope:** Nested enums inside structs still use the enclosing aggregate's flat pointer map, relying on zero-initialized inactive payload slots. Descriptor byte offsets depend on the backend's current LLVM layout and remain for the supported x86-64 target.
 
 - **Verification update:** Tuple destructuring parsing, semantic checks, MIR aggregate projections, formatting, and Linux normal/GC-stress execution are verified for the documented subset. Windows and WSL Linux repository tests/vet pass; native Linux runtime suite passes 94 cases.
@@ -1397,6 +1397,13 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 - **Status:** Implemented for the current bounded local-project loader.
 - **Context:** Imported-module navigation and diagnostics fell back to isolated or on-disk analysis whenever any imported source had unsaved edits, so editor results could disagree with the visible buffers.
 - **Decision:** Allow project loading to accept filesystem-path-keyed byte overlays. For source files in the loaded module graph, an overlay replaces disk contents and is subject to the same file-count and total-byte limits. LSP analysis supplies all currently open file buffers as overlays; unopened files remain disk-backed. Symlink checks, module graph resolution, and bounded loading remain in the existing loader.
+
+### D-0175: Provisional explicit filesystem entry removal
+
+- **Context:** The design draft lists filesystem operations without settled names or cross-platform contracts. The bootstrap already has explicit byte-path read/write calls and typed errno results.
+- **Decision:** Add `std/fs.remove_file(path: []byte) -> Result<void, i32>` for the Linux x86-64 bootstrap. Use one `unlink` operation: remove the named entry, do not follow symlinks, do not recurse, and let directory removal fail through the OS error. Reject embedded NUL and paths at or above `PATH_MAX`; return errno as the error payload, using `EIO` if the syscall fails without errno. Return `EINTR` from an interrupted syscall without retrying this non-idempotent operation. Keep this API provisional rather than treating it as a ratified design promise.
+- **Consequences:** The runtime ABI advances to 13. This operation cannot remove directories or directory trees and does not offer a cross-platform contract yet.
+- **Verification:** Sema positive and negative tests, formatter idempotence, MIR call-shape checks, LLVM lowering checks, Linux C syscall-seam tests, positive and compile-fail examples, and native Linux removal/symlink/directory/missing-path smoke cases cover the subset.
 - **Consequences:** Imported-project diagnostics, definition, references and rename can use one consistent unsaved local import graph. Rename validation reloads the same graph with the proposed edits. Diagnostics are published for every source in the loaded graph, including unopened files; arbitrary files outside the reachable graph are not included. Failed/incomplete project loads retain the existing same-directory fallback.
 - **Verification:** Session overlay tests, imported-module LSP diagnostics for dirty and unopened files, cross-module rename with a dirty buffer, existing imported definition/reference tests, and full Go tests/vet.
 
@@ -1415,3 +1422,62 @@ Negative examples: omitting `_` for incomplete string coverage, matching both `"
 - **Decision:** Publish one `textDocument/publishDiagnostics` notification per analyzed source file. Include the document version only when that URI has an open buffer. On close, refresh the closed file from disk when a remaining open document can load it in the same bounded graph; otherwise clear the URI. Keep project file/byte limits and same-directory fallback.
 - **Consequences:** Opening or changing a document may publish diagnostics for unopened files in its loaded module graph. This does not scan unrelated workspace directories or packages outside that graph.
 - **Verification:** LSP tests cover an unopened imported file receiving a disk-based diagnostic without a version, dirty open-buffer overlays, sibling diagnostics, and disk-backed diagnostics refreshed after close.
+
+## D-0176 — Keep explicit array-view diagnostics syntax-neutral
+
+- **Status:** Implemented in the draft compiler subset.
+- **Context:** The `VX-T027` diagnostic for a raw fixed-array argument suggested only the named-local spelling `values[..]`, even though explicit read-only views now also accept temporary arrays.
+- **Decision:** State that an explicit range view is required and retain a named-array example without implying that every valid source must be a named local. Do not render the rejected expression from semantic analysis; sema must not depend on the formatter layer.
+- **Verification:** Named and temporary raw-array calls retain `VX-T027`; the compile-fail example documents `values[..]`, while temporary read-only views and temporary mutable-view rejection have separate positive/negative coverage.
+
+## D-0177 — Guard integer division before LLVM division instructions
+
+- **Status:** Implemented in the Linux x86-64 bootstrap backend; native regression execution is wired into smoke tests, while this host's WSL runtime is currently unavailable.
+- **Context:** LLVM `sdiv`, `udiv`, `srem`, and `urem` can produce poison or undefined results for zero divisors; signed minimum divided or remaindered by `-1` is also invalid.
+- **Decision:** Emit an explicit runtime safety guard for zero divisors for all integer types and for signed minimum/`-1` pairs before emitting division or remainder instructions. Preserve the same checks in debug and release.
+- **Verification:** Positive signed/unsigned quotient and remainder fixture; zero-divisor and signed-overflow panic fixtures in debug/release smoke cases. Backend tests compile through sema/MIR/LLVM and check `sdiv`, `srem`, `udiv`, and `urem` are preceded by zero guards, with signed operations also guarded against minimum/`-1`. A clang `-O2 -S -emit-llvm` regression confirms optimized Linux-target IR retains those checks. Windows `vex check` accepts all fixture sources; Linux panic execution is pending because WSL cannot currently launch `/bin/sh`.
+
+## D-0178 — Bound project test output capture
+
+- **Status:** Implemented for project `vex test` execution.
+- **Context:** `CombinedOutput` retained all bytes emitted by each test process, so a noisy or runaway test could exhaust compiler memory before its optional timeout.
+- **Decision:** Retain at most 1 MiB of combined stdout/stderr per executable while continuing to drain the process pipes. Report truncation and fail the test even if its exit status is zero; this avoids deadlocking the child and avoids silently treating lost output as success.
+- **Verification:** Unit tests cover bounded storage, continued writes, a real child process emitting above the cap, and combined stdout/stderr output at the boundary. Full Go tests, vet, and diff checks pass.
+
+## D-0179 — Terminate project test process groups on timeout
+
+- **Status:** Implemented for Linux project test execution.
+- **Context:** `exec.CommandContext` terminates the test executable on deadline, but a test can start child processes that outlive that executable and continue consuming resources or modifying files after `vex test` reports the timeout.
+- **Decision:** Start Linux project test binaries in a new process group. When the context expires, send `SIGKILL` to the process group so the test and its descendants stop together. Avoid signaling after the direct process is already reaped, and treat an absent process group as already terminated. Other host platforms keep direct-child termination; native project tests are currently Linux x86-64 only.
+- **Verification:** A Linux shell test starts a delayed marker-writing child and then blocks. After the parent times out, the test waits beyond the child delay and confirms the marker was never written. Existing direct timeout and bounded-output regressions remain covered.
+
+## D-0180 — Bound compile-time integer constant evaluation
+
+- **Status:** Implemented for the current integer constant subset.
+- **Context:** Constant dependency resolution, syntax validation, reference substitution and arithmetic evaluation recursively walk the expression tree. Arbitrarily large source trees or `big.Int` values could consume excessive compiler stack, time and memory.
+- **Decision:** Preflight constant ASTs with a maximum depth of 256 and 100,000 syntax nodes before recursive semantic walks. Check integer literal digit counts before `big.Int` parsing and bound intermediate arithmetic results to 1,048,576 bits. Report `VX-T098` when a limit is exceeded. Keep these compiler-resource limits separate from the language's supported integer widths.
+- **Verification:** Positive constant-folding coverage and negative depth/large-integer CLI fixtures; a synthetic broad AST checks node-budget enforcement. Full Go tests, vet and diff checks pass.
+
+## D-0181 — Keep benchmark source and command identity checkout-independent
+
+- **Status:** Implemented for benchmark result records.
+- **Context:** Absolute source/executable/temp-output paths made benchmark artifacts vary across checkout roots and exposed local usernames/directories, even when source contents and measurements were otherwise equivalent.
+- **Decision:** Store a normalized path relative to the declared benchmark root for in-root sources. For explicitly selected outside sources, store `external/<basename>` and rely on the content SHA-256 to distinguish contents. In the recorded command, replace the executable with `vex`, source with that identity, and generated output paths with descriptive placeholders. Continue executing the original argument vector unchanged.
+- **Consequences:** Outside-source records with the same basename have the same displayed path but remain content-distinguishable by hash. The recorded command is descriptive and must be reconstructed with documented options; it is not copied verbatim to a shell.
+- **Verification:** Unit tests cover in-root/outside source identities, command sanitization, and preservation of the executed arguments; benchmark CLI integration, full Go tests, vet and diff checks pass.
+
+## D-0182 — Define provisional UTF-8 byte length for strings
+
+- **Status:** Implemented for one `std/text` operation; the design draft remains non-ratified.
+- **Context:** The draft groups UTF-8 support under `std/text` but leaves the individual operations and whether a length means bytes or Unicode scalar values unspecified. Vex strings already carry an explicit byte length.
+- **Decision:** Add `std/text.byte_length(value: str) -> u64`. Return the UTF-8 byte length stored with the string, without allocation, scalar decoding, or implicit conversion. Reject other argument types and wrong arity with normal semantic diagnostics.
+- **Consequences:** This operation provides byte length only. Scalar counting, splitting, searching and mutable text buffers remain unimplemented.
+- **Verification:** Alias-aware semantic positive/negative cases, formatter preservation, MIR purity and type checks, LLVM lowering, positive/compile-fail examples and native fixtures for ASCII and multibyte UTF-8 exercise the implemented behavior. Full runtime verification depends on the Linux execution environment.
+
+## D-0183 — Keep integer range patterns conservative until implemented
+
+- **Status:** Integer-only implementation landed; character/nested portions remain proposed and incomplete, and the draft is not ratified.
+- **Context:** `design.md` lists pattern forms without spelling out range-pattern delimiters or how open-ended integer domains participate in exhaustiveness. The parser routes match patterns through the general expression parser, which has no range operator; the sema coverage engine has a bounded constructor matrix but integer domains are not finite constructors.
+- **Decision:** Use a dedicated `RangePattern` node with lower/upper expressions, inclusive/exclusive form and source span. The implemented subset supports exact-type compile-time integer endpoints only, rejects reversed, empty or unrepresentable bounds, and requires a catch-all for integer matches regardless of ranges. Overlap warnings are independent of exhaustiveness. Character ranges and broader nested range patterns remain future work until endpoint ordering and coverage are tested.
+- **Consequences:** This documents a proposed resolution; it does not enable range syntax or change compiler behavior. Reference patterns remain a separate question because current match payload bindings copy values; adding aliasing requires an explicit mutability and owner-retention rule.
+- **Verification:** Parser, sema, formatter, MIR verifier and LLVM predicate tests cover integer ranges. A Vex positive example and compile-fail endpoint examples are added. Linux native debug/release runtime execution is pending because native builds are restricted to Linux x86-64 and this host is Windows.

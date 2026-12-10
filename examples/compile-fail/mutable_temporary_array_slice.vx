@@ -1,0 +1,9 @@
+module mutable_temporary_array_slice
+
+fn write(values: []mut i32) {
+    values[0] = 99
+}
+
+fn main() {
+    write([10i32, 20i32][..])
+}

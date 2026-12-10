@@ -16,6 +16,7 @@ import (
 )
 
 const maxProjectTests = 2048
+const maxCapturedTestOutput = 1 << 20
 
 // testProject discovers tests/<name>.vx programs, builds each as an isolated
 // executable, and considers a zero exit status a pass. Tests can use panic or
@@ -103,8 +104,11 @@ func testProjectWithTimeout(root, filter string, timeout time.Duration, stdout, 
 			}
 			continue
 		}
-		output, err, timedOut := runTestBinary(binary, timeout)
-		if err != nil {
+		output, err, timedOut, truncated := runTestBinary(binary, timeout)
+		if truncated {
+			fmt.Fprintf(stderr, "  output truncated after %d bytes\n", maxCapturedTestOutput)
+		}
+		if err != nil || truncated {
 			failures++
 			if timedOut {
 				fmt.Fprintf(stdout, "FAIL %s (timed out after %s)\n", name, timeout)
@@ -119,6 +123,8 @@ func testProjectWithTimeout(root, filter string, timeout time.Duration, stdout, 
 				if !timedOut {
 					fmt.Fprintf(stderr, "  exited with status %d\n", exit.ExitCode())
 				}
+			} else if truncated && err == nil {
+				fmt.Fprintln(stderr, "  test exceeded its output capture limit")
 			} else if !timedOut {
 				fmt.Fprintf(stderr, "  run test executable: %v\n", err)
 			}
@@ -133,16 +139,52 @@ func testProjectWithTimeout(root, filter string, timeout time.Duration, stdout, 
 	return 0
 }
 
-func runTestBinary(binary string, timeout time.Duration) ([]byte, error, bool) {
+func runTestBinary(binary string, timeout time.Duration) ([]byte, error, bool, bool) {
 	ctx := context.Background()
 	cancel := func() {}
 	if timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 	}
 	defer cancel()
-	output, err := exec.CommandContext(ctx, binary).CombinedOutput()
-	return output, err, ctx.Err() == context.DeadlineExceeded
+	cmd := exec.CommandContext(ctx, binary)
+	configureTestProcess(cmd)
+	output := &limitedOutput{limit: maxCapturedTestOutput}
+	cmd.Stdout, cmd.Stderr = output, output
+	cmd.Cancel = func() error {
+		if cmd.ProcessState != nil {
+			return os.ErrProcessDone
+		}
+		return terminateTestProcess(cmd)
+	}
+	err := cmd.Run()
+	return output.Bytes(), err, ctx.Err() == context.DeadlineExceeded, output.Truncated()
 }
+
+// limitedOutput keeps only a bounded prefix but reports every byte as written
+// so os/exec continues draining the child pipe instead of blocking the child.
+type limitedOutput struct {
+	data      []byte
+	limit     int
+	truncated bool
+}
+
+func (w *limitedOutput) Write(data []byte) (int, error) {
+	remaining := w.limit - len(w.data)
+	if remaining > 0 {
+		if remaining > len(data) {
+			remaining = len(data)
+		}
+		w.data = append(w.data, data[:remaining]...)
+	}
+	if remaining < len(data) {
+		w.truncated = true
+	}
+	return len(data), nil
+}
+
+func (w *limitedOutput) Bytes() []byte { return w.data }
+
+func (w *limitedOutput) Truncated() bool { return w.truncated }
 
 func discoverProjectTests(root, testsDir string) ([]string, error) {
 	info, err := os.Lstat(testsDir)

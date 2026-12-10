@@ -1,0 +1,9 @@
+module integer_division
+import "std/io" as io
+
+fn main() {
+    io.println(17i32 / 5i32)
+    io.println(17i32 % 5i32)
+    io.println(17u32 / 5u32)
+    io.println(17u32 % 5u32)
+}

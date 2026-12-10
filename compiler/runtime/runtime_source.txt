@@ -20,7 +20,7 @@
 #include <sys/random.h>
 #include "runtime.h"
 
-#define VEX_RUNTIME_ABI_VERSION 12u
+#define VEX_RUNTIME_ABI_VERSION 13u
 #define VEXRT_INITIAL_THRESHOLD ((size_t)1024 * 1024)
 
 typedef struct VexObject {
@@ -610,6 +610,9 @@ int32_t vexrt_time_sleep_ns(uint64_t duration) {
 #ifndef VEXRT_FS_WRITE_CALL
 #define VEXRT_FS_WRITE_CALL write
 #endif
+#ifndef VEXRT_FS_UNLINK_CALL
+#define VEXRT_FS_UNLINK_CALL unlink
+#endif
 
 int32_t vexrt_fs_read_file(const unsigned char *path_data, size_t path_start,
                            size_t path_len, uint64_t max_bytes, VexString *out) {
@@ -806,6 +809,36 @@ int32_t vexrt_fs_write_file(const unsigned char *path_data, size_t path_start,
             int error = errno;
             result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
         }
+    }
+    vexrt_blocking_leave();
+    VEXRT_FS_FREE_CALL(path);
+    return result;
+}
+
+int32_t vexrt_fs_remove_file(const unsigned char *path_data, size_t path_start,
+                             size_t path_len) {
+    vexrt_require_initialized();
+    if (path_len >= PATH_MAX) return ENAMETOOLONG;
+    if (path_start > SIZE_MAX - path_len || (path_len != 0 && path_data == NULL)) return EINVAL;
+
+    char *path = VEXRT_FS_MALLOC_CALL(path_len + 1);
+    if (path == NULL) return ENOMEM;
+    if (path_len != 0) {
+        const unsigned char *path_bytes = path_data + path_start;
+        if (memchr(path_bytes, '\0', path_len) != NULL) {
+            VEXRT_FS_FREE_CALL(path);
+            return EINVAL;
+        }
+        memcpy(path, path_bytes, path_len);
+    }
+    path[path_len] = '\0';
+
+    int32_t result = 0;
+    vexrt_blocking_enter();
+    int removed = VEXRT_FS_UNLINK_CALL(path);
+    if (removed != 0) {
+        int error = errno;
+        result = error > 0 && error <= INT32_MAX ? (int32_t)error : EIO;
     }
     vexrt_blocking_leave();
     VEXRT_FS_FREE_CALL(path);

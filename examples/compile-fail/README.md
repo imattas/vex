@@ -3,6 +3,41 @@
 These examples intentionally fail `vex check` and are excluded from the normal
 positive examples and runtime fixture discovery.
 
+## `integer_range_wrong_type.vx`
+
+Expected diagnostic: `VX-T027`, because range endpoints must have the exact
+integer scrutinee type.
+
+## `integer_range_reversed.vx`
+
+Expected diagnostic: `VX-T063`, because the lower endpoint must be less than
+the exclusive upper endpoint.
+
+## `string_integer_index.vx`
+
+Expected diagnostic: `VX-T099`, because `str` is validated UTF-8 text and is
+not a byte slice with integer indexing.
+
+## `string_slice_unimplemented.vx`
+
+Expected diagnostic: `VX-T100`, because UTF-8 boundary-checked string slicing
+is not implemented yet.
+
+## `text_byte_length_wrong_type.vx`
+
+Expected diagnostic: `VX-T025`, because `text.byte_length` accepts only a
+UTF-8 `str` and does not convert integers to text.
+
+## `implicit_array_to_slice.vx`
+
+Expected diagnostic: `VX-T027`, because a fixed array must be passed through an
+explicit range view such as `values[..]`.
+
+## `mutable_temporary_array_slice.vx`
+
+Expected diagnostic: `VX-T009`, because a mutable slice cannot be created from
+a temporary fixed array.
+
 ## `named_enum_payload_wrong_literal.vx`
 
 Expected diagnostic: `VX-T025`, because the named enum payload field `enabled`
@@ -32,6 +67,16 @@ path and a byte slice to write.
 
 Expected diagnostic: `VX-T027`, because `std/fs.write_file` does not implicitly
 convert UTF-8 strings to byte slices.
+
+## `fs_remove_file_wrong_arity.vx`
+
+Expected diagnostic: `VX-T020`, because `std/fs.remove_file` takes one byte
+path.
+
+## `fs_remove_file_wrong_type.vx`
+
+Expected diagnostic: `VX-T027`, because `std/fs.remove_file` does not implicitly
+convert a UTF-8 string to a byte path.
 
 ## `mutable_slice_requires_mutable_source.vx`
 
@@ -81,6 +126,11 @@ Expected diagnostic: `VX-P017` for reserved `spawn`, `scope`, `select`, and
 
 Expected diagnostic: `VX-T091`, because the f64 literal overflows the finite
 IEEE-754 range. Finite underflow rounds according to IEEE semantics.
+
+## `constant_expression_resource_limit.vx`
+
+Expected diagnostic: `VX-T098`, because constant expressions are bounded by
+compiler depth and syntax-node budgets before recursive evaluation.
 
 ## `loop_control_scope.vx`
 

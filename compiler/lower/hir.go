@@ -312,6 +312,11 @@ func buildHIRExpr(expression parser.Expr, types *sema.Result) (hir.Expr, bool) {
 				if !ok {
 					return nil, false
 				}
+			} else if rangePattern, isRange := arm.Pattern.(*parser.RangePattern); isRange {
+				pattern, ok = buildHIRRangePattern(rangePattern, valueType, types)
+				if !ok {
+					return nil, false
+				}
 			} else if structPattern, isStructPattern := arm.Pattern.(*parser.StructLiteralExpr); isStructPattern {
 				resolvedType := types.ExprTypes[structPattern].Name
 				pattern, ok = buildHIRStructPattern(structPattern, resolvedType, types)
@@ -376,6 +381,16 @@ func buildHIRExpr(expression parser.Expr, types *sema.Result) (hir.Expr, bool) {
 			}
 		}
 		target := types.CallTargets[node]
+		if target == "text.byte_length" {
+			if len(node.Arguments) != 1 {
+				return nil, false
+			}
+			value, ok := buildHIRExpr(node.Arguments[0], types)
+			if !ok {
+				return nil, false
+			}
+			return &hir.StringLenExpr{Type: typ.Name, Value: value, Span: node.Span}, true
+		}
 		if target == "time.duration_ns" || target == "time.duration_as_ns" {
 			// The AST lowerer retains the explicit nominal unit-boundary cast.
 			return nil, false
@@ -422,6 +437,15 @@ func buildHIRExpr(expression parser.Expr, types *sema.Result) (hir.Expr, bool) {
 	default:
 		return nil, false
 	}
+}
+
+func buildHIRRangePattern(pattern *parser.RangePattern, typ string, types *sema.Result) (hir.MatchPattern, bool) {
+	start, startOK := buildHIRExpr(pattern.Start, types)
+	end, endOK := buildHIRExpr(pattern.End, types)
+	if !startOK || !endOK || start.ExprType() != typ || end.ExprType() != typ || types.ExprTypes[pattern].Name != typ {
+		return hir.MatchPattern{}, false
+	}
+	return hir.MatchPattern{Kind: hir.MatchRange, Type: typ, RangeStart: start, RangeEnd: end, Inclusive: pattern.Inclusive, Refutable: true, Span: pattern.Span}, true
 }
 
 func buildHIREnumConstructor(enumType string, tag int, arguments []parser.Expr, span source.Span, types *sema.Result) (hir.Expr, bool) {
@@ -890,6 +914,11 @@ func buildHIRStmt(statement parser.Stmt, types *sema.Result) (hir.Stmt, bool) {
 			} else if _, literal := arm.Pattern.(*parser.LiteralExpr); literal {
 				pattern.Kind = hir.MatchLiteral
 				pattern.Literal, ok = buildHIRExpr(arm.Pattern, types)
+				if !ok {
+					return nil, false
+				}
+			} else if rangePattern, isRange := arm.Pattern.(*parser.RangePattern); isRange {
+				pattern, ok = buildHIRRangePattern(rangePattern, valueType, types)
 				if !ok {
 					return nil, false
 				}

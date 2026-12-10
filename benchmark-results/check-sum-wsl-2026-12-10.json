@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "metric": "cli_check_wall_time_process_inclusive",
+  "method": "Run the selected CLI command in a new process for each sample; 3 untimed warmups; OS caches are uncontrolled.",
+  "created_utc": "2026-12-10T09:21:40.077324378Z",
+  "command": [
+    "vex",
+    "check",
+    "examples/sum.vx"
+  ],
+  "source": {
+    "path": "examples/sum.vx",
+    "sha256": "9598a1d659d82015250f3cc4ce2927fff97aa40a0459963e90f2be903bfa7bbd",
+    "bytes": 208,
+    "lines": 14
+  },
+  "environment": {
+    "os": "linux",
+    "os_version": "Linux 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux",
+    "architecture": "amd64",
+    "cpu_model": "AMD Ryzen 7 7800X3D 8-Core Processor",
+    "logical_cpus": 8,
+    "memory_total_bytes": 33436618752,
+    "go_version": "go1.27.4",
+    "vex_version": "0.0.1-dev",
+    "clang_version": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+    "llvm_version": "21.1.8"
+  },
+  "warmup_count": 3,
+  "sample_count": 30,
+  "cache_state": "warmup_then_repeated; OS caches uncontrolled",
+  "samples": [
+    {
+      "elapsed_ns": 61729041,
+      "peak_rss_bytes": 10604544
+    },
+    {
+      "elapsed_ns": 67360222,
+      "peak_rss_bytes": 10604544
+    },
+    {
+      "elapsed_ns": 134324554,
+      "peak_rss_bytes": 10997760
+    },
+    {
+      "elapsed_ns": 83304717,
+      "peak_rss_bytes": 11522048
+    },
+    {
+      "elapsed_ns": 74136061,
+      "peak_rss_bytes": 11128832
+    },
+    {
+      "elapsed_ns": 80961933,
+      "peak_rss_bytes": 11128832
+    },
+    {
+      "elapsed_ns": 64276378,
+      "peak_rss_bytes": 10735616
+    },
+    {
+      "elapsed_ns": 62442987,
+      "peak_rss_bytes": 10604544
+    },
+    {
+      "elapsed_ns": 60267759,
+      "peak_rss_bytes": 11259904
+    },
+    {
+      "elapsed_ns": 60077790,
+      "peak_rss_bytes": 10735616
+    },
+    {
+      "elapsed_ns": 62671574,
+      "peak_rss_bytes": 11128832
+    },
+    {
+      "elapsed_ns": 63912811,
+      "peak_rss_bytes": 11259904
+    },
+    {
+      "elapsed_ns": 85320306,
+      "peak_rss_bytes": 11128832
+    },
+    {
+      "elapsed_ns": 249216908,
+      "peak_rss_bytes": 11259904
+    },
+    {
+      "elapsed_ns": 73958122,
+      "peak_rss_bytes": 10866688
+    },
+    {
+      "elapsed_ns": 62610233,
+      "peak_rss_bytes": 10735616
+    },
+    {
+      "elapsed_ns": 57660881,
+      "peak_rss_bytes": 11653120
+    },
+    {
+      "elapsed_ns": 64968631,
+      "peak_rss_bytes": 10674176
+    },
+    {
+      "elapsed_ns": 62721735,
+      "peak_rss_bytes": 10735616
+    },
+    {
+      "elapsed_ns": 61363045,
+      "peak_rss_bytes": 10604544
+    },
+    {
+      "elapsed_ns": 61764684,
+      "peak_rss_bytes": 10997760
+    },
+    {
+      "elapsed_ns": 60871015,
+      "peak_rss_bytes": 10735616
+    },
+    {
+      "elapsed_ns": 61565547,
+      "peak_rss_bytes": 10604544
+    },
+    {
+      "elapsed_ns": 63856599,
+      "peak_rss_bytes": 10604544
+    },
+    {
+      "elapsed_ns": 62464918,
+      "peak_rss_bytes": 10473472
+    },
+    {
+      "elapsed_ns": 62390743,
+      "peak_rss_bytes": 11128832
+    },
+    {
+      "elapsed_ns": 61277925,
+      "peak_rss_bytes": 10735616
+    },
+    {
+      "elapsed_ns": 62084499,
+      "peak_rss_bytes": 10473472
+    },
+    {
+      "elapsed_ns": 62840222,
+      "peak_rss_bytes": 10866688
+    },
+    {
+      "elapsed_ns": 60863412,
+      "peak_rss_bytes": 11128832
+    }
+  ],
+  "elapsed": {
+    "median_ns": 62640903,
+    "p95_ns": 134324554
+  },
+  "peak_rss_bytes": 11653120,
+  "notes": [
+    "Process-level wall time includes CLI startup, source loading, and the selected command.",
+    "No cold-cache claim is made; warmup commands run first and OS caches are not controlled.",
+    "Peak RSS is collected from child process resource usage where the host exposes it; zero means unavailable.",
+    "Measurements are raw observations and do not indicate that any design target is met."
+  ]
+}

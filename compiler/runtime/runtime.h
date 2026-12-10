@@ -80,6 +80,9 @@ int32_t vexrt_fs_read_file(const unsigned char *path_data, size_t path_start,
 int32_t vexrt_fs_write_file(const unsigned char *path_data, size_t path_start,
                             size_t path_len, const unsigned char *data,
                             size_t data_start, size_t data_len);
+/* Removes one filesystem entry using unlink semantics; it does not recurse. */
+int32_t vexrt_fs_remove_file(const unsigned char *path_data, size_t path_start,
+                             size_t path_len);
 /* Reads up to capacity bytes from stdin. Returns a byte count (0 for EOF or
    zero capacity), or the negated errno value on failure. */
 int64_t vexrt_io_read_some(void *buffer, uint64_t capacity);

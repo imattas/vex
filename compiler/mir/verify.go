@@ -211,7 +211,7 @@ func Verify(m *Module) []Diagnostic {
 				if in.Safepoint != isSafepoint(in.Op) {
 					bad("VX-MV060", "calls, allocations, polls, dynamic defer operations, and dynamic string operations must be marked as safepoints")
 				}
-				if in.Op > OpCheckedCast {
+				if in.Op > OpStringLen {
 					bad("VX-MV005", "invalid instruction opcode")
 					continue
 				}
@@ -354,6 +354,9 @@ func Verify(m *Module) []Diagnostic {
 				}
 				if in.Op == OpSliceLen && (in.Type != "i64" || in.Slot != -1 || in.Left < 0 || in.Right != -1 || len(in.Args) != 0 || in.Callee != "" || len(in.Fields) != 0 || in.Text != "") {
 					bad("VX-MV073", "slice length must define i64 from one slice operand")
+				}
+				if in.Op == OpStringLen && (in.Type != "u64" || in.Slot != -1 || in.Left < 0 || in.Right != -1 || len(in.Args) != 0 || in.Callee != "" || len(in.Fields) != 0 || in.Text != "") {
+					bad("VX-MV076", "string byte length must define u64 from one string operand")
 				}
 				if in.Op == OpStruct {
 					structure, ok := structs[in.Type]
@@ -834,6 +837,11 @@ func Verify(m *Module) []Diagnostic {
 					if _, _, isSlice := sliceTypeParts(valueType(in.Left)); !isSlice {
 						bad("VX-MV073", "slice length operand must be a slice")
 					}
+				case OpStringLen:
+					use(in.Left)
+					if valueType(in.Left) != "str" {
+						bad("VX-MV076", "string byte length operand must be str")
+					}
 				case OpIndexStore:
 					use(in.Left)
 					use(in.Right)
@@ -913,6 +921,10 @@ func Verify(m *Module) []Diagnostic {
 						if in.Type != "Result<void, i32>" || len(in.Args) != 2 || valueType(in.Args[0]) != "[]u8" || valueType(in.Args[1]) != "[]u8" || in.Left != -1 || !in.Safepoint {
 							bad("VX-M033", "std.fs write_file call shape is invalid")
 						}
+					} else if in.Callee == "fs.remove_file" {
+						if in.Type != "Result<void, i32>" || len(in.Args) != 1 || valueType(in.Args[0]) != "[]u8" || in.Left != -1 || !in.Safepoint {
+							bad("VX-M033", "std.fs remove_file call shape is invalid")
+						}
 					} else if in.Callee == "time.sleep_ns" {
 						if in.Type != "Result<void, i32>" || len(in.Args) != 1 || valueType(in.Args[0]) != "u64" || in.Left != -1 || !in.Safepoint {
 							bad("VX-M033", "std.time sleep call shape is invalid")
@@ -941,6 +953,8 @@ func Verify(m *Module) []Diagnostic {
 						if in.Type != "Result<void, i32>" || len(in.Args) != 1 || valueType(in.Args[0]) != "[]mut u8" || in.Left != -1 || !in.Safepoint {
 							bad("VX-M033", "std.crypto.random_bytes call shape is invalid")
 						}
+					} else if in.Callee == "text.byte_length" {
+						bad("VX-M034", "std.text.byte_length must lower to string_len")
 					} else {
 						bad("VX-M034", "call targets an unknown function '"+in.Callee+"'")
 					}

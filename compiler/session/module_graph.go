@@ -1458,6 +1458,15 @@ func rewriteModuleExpr(module *loadedModule, expr parser.Expr, root *loadedModul
 		return nil, nil
 	}
 	switch node := expr.(type) {
+	case *parser.RangePattern:
+		start, diagnostics := rewriteModuleExpr(module, node.Start, root, functions, constants, symbols, shadowed)
+		node.Start = start
+		if len(diagnostics) != 0 {
+			return node, diagnostics
+		}
+		end, diagnostics := rewriteModuleExpr(module, node.End, root, functions, constants, symbols, shadowed)
+		node.End = end
+		return node, diagnostics
 	case *parser.InterpolatedStringExpr:
 		for index := range node.Segments {
 			updated, diagnostics := rewriteModuleExpr(module, node.Segments[index].Value, root, functions, constants, symbols, shadowed)
@@ -1680,6 +1689,8 @@ func inlineModuleConstant(module *loadedModule, name string, constants map[*load
 
 func cloneModuleConstantExpr(module *loadedModule, expr parser.Expr, constants map[*loadedModule]map[string]*parser.Constant, active map[string]bool) (parser.Expr, []Diagnostic) {
 	switch node := expr.(type) {
+	case *parser.RangePattern:
+		return nil, []Diagnostic{{Code: "VX-MOD015", Message: "range patterns are not integer constant expressions", Span: expr.SourceSpan()}}
 	case *parser.NameExpr:
 		if constants[module][node.Name] != nil {
 			return inlineModuleConstant(module, node.Name, constants, active)

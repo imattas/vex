@@ -2,8 +2,66 @@ package bench
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestReadSourceUsesReproducibleRootRelativeIdentity(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "examples", "sum.vx")
+	if err := os.MkdirAll(filepath.Dir(inside), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inside, []byte("module sample\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readSource(inside, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Path != "examples/sum.vx" || strings.Contains(got.Path, root) {
+		t.Fatalf("source identity = %q, want root-relative path", got.Path)
+	}
+}
+
+func TestReadSourceMarksExternalSourceWithoutLeakingRoot(t *testing.T) {
+	root, err := os.MkdirTemp("", "vex-bench-root-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	externalDir, err := os.MkdirTemp("", "vex-bench-external-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(externalDir)
+	external := filepath.Join(externalDir, "input.vx")
+	if err := os.WriteFile(external, []byte("module external\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readSource(external, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Path != "external/input.vx" || strings.Contains(got.Path, root) || strings.Contains(got.Path, externalDir) {
+		t.Fatalf("external source identity = %q, want external/input.vx without host paths", got.Path)
+	}
+}
+
+func TestSanitizeCommandRemovesHostPaths(t *testing.T) {
+	command := []string{"/home/user/bin/vex", "build", "/home/user/project/examples/sum.vx", "--out", "/tmp/vex-bench/program"}
+	got := sanitizeCommand(command, "build", command[0], command[2], "examples/sum.vx")
+	want := []string{"vex", "build", "examples/sum.vx", "--out", "<fresh-output-path>"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sanitizeCommand() = %#v, want %#v", got, want)
+	}
+	if !reflect.DeepEqual(command, []string{"/home/user/bin/vex", "build", "/home/user/project/examples/sum.vx", "--out", "/tmp/vex-bench/program"}) {
+		t.Fatalf("sanitizeCommand mutated executed command: %#v", command)
+	}
+}
 
 func TestBuildBenchmarkDisablesNativeArtifactCache(t *testing.T) {
 	command, _, cleanup, err := prepareCommand(config{mode: "build", vex: "vex"}, "source.vx")

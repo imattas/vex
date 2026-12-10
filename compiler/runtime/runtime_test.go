@@ -771,6 +771,80 @@ int main(void) {
 	}
 }
 
+func TestRuntimeFSRemoveFileSyscallContract(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("runtime integration tests currently target Linux x86-64")
+	}
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is unavailable")
+	}
+	dir := t.TempDir()
+	seam := `int vexrt_test_unlink(const char *);
+#define VEXRT_FS_UNLINK_CALL vexrt_test_unlink
+`
+	seamPath := filepath.Join(dir, "seam.h")
+	if err := os.WriteFile(seamPath, []byte(seam), 0600); err != nil {
+		t.Fatal(err)
+	}
+	program := `#define _GNU_SOURCE
+#include "runtime.h"
+#include <errno.h>
+#include <limits.h>
+#include <stdint.h>
+#include <string.h>
+
+static int unlink_calls, interrupts, unlink_error, no_errno;
+static const unsigned char path_data[] = {0x91, 'f', 0xff, 'x', 0x92};
+static const unsigned char expected_path[] = {'f', 0xff, 'x'};
+static char observed_path[8];
+int vexrt_test_unlink(const char *path) {
+    ++unlink_calls;
+    strncpy(observed_path, path, sizeof(observed_path) - 1);
+    if (interrupts > 0) { --interrupts; errno = EINTR; return -1; }
+    if (unlink_error != 0) { errno = unlink_error; return -1; }
+    if (no_errno) { errno = 0; return -1; }
+    return 0;
+}
+static void reset(void) { unlink_calls = interrupts = unlink_error = no_errno = 0; memset(observed_path, 0, sizeof(observed_path)); }
+int main(void) {
+    vexrt_init(5);
+    reset(); interrupts = 1;
+    if (vexrt_fs_remove_file(path_data, 1, 3) != EINTR || unlink_calls != 1) return 10;
+    if (strlen(observed_path) != sizeof(expected_path) || memcmp(observed_path, expected_path, sizeof(expected_path)) != 0) return 11;
+    reset(); unlink_error = ENOENT;
+    if (vexrt_fs_remove_file(path_data, 1, 3) != ENOENT || unlink_calls != 1) return 12;
+    reset(); unlink_error = ENOENT;
+    if (vexrt_fs_remove_file(path_data, 0, 0) != ENOENT || unlink_calls != 1 || observed_path[0] != '\0') return 18;
+    reset(); no_errno = 1;
+    if (vexrt_fs_remove_file(path_data, 1, 3) != EIO || unlink_calls != 1) return 13;
+    reset();
+    const unsigned char nul_path[] = {'a', 0, 'b'};
+    if (vexrt_fs_remove_file(nul_path, 0, sizeof(nul_path)) != EINVAL || unlink_calls != 0) return 14;
+    unsigned char long_path[PATH_MAX] = {0};
+    if (vexrt_fs_remove_file(long_path, 0, sizeof(long_path)) != ENAMETOOLONG || unlink_calls != 0) return 15;
+    if (vexrt_fs_remove_file(path_data, SIZE_MAX, 1) != EINVAL || unlink_calls != 0) return 16;
+    if (vexrt_fs_remove_file(NULL, 0, 1) != EINVAL || unlink_calls != 0) return 17;
+    vexrt_shutdown();
+    return 0;
+}`
+	runtimePath := filepath.Join(dir, "runtime.c")
+	headerPath := filepath.Join(dir, "runtime.h")
+	programPath := filepath.Join(dir, "harness.c")
+	executable := filepath.Join(dir, "harness")
+	for path, data := range map[string][]byte{runtimePath: Source, headerPath: Header, programPath: []byte(currentRuntimeABI(program))} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("clang", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-include", seamPath, programPath, runtimePath, "-o", executable)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("compile fs.remove_file harness: %v\n%s", err, output)
+	}
+	if output, err := exec.Command(executable).CombinedOutput(); err != nil {
+		t.Fatalf("fs.remove_file harness: %v output=%q", err, output)
+	}
+}
+
 func TestRuntimeCryptoRandomBytesSyscallBehavior(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("runtime integration tests currently target Linux x86-64")

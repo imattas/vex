@@ -1,0 +1,7 @@
+module integer_range_wrong_type
+fn choose(value: i32) -> i32 {
+    return match value {
+        0u32..10u32 => 1,
+        _ => 0,
+    }
+}

@@ -317,7 +317,7 @@ func mergeRootSet(target, source map[int]bool) {
 
 func mirInstructionUses(in Instruction) []int {
 	switch in.Op {
-	case OpStore, OpUnary, OpCast, OpDeref, OpField, OpFieldAddress, OpKeepAlive, OpSliceLen, OpFormatString:
+	case OpStore, OpUnary, OpCast, OpDeref, OpField, OpFieldAddress, OpKeepAlive, OpSliceLen, OpStringLen, OpFormatString:
 		return []int{in.Left}
 	case OpBinary, OpIndex, OpIndexStore, OpFieldStore, OpRefFieldStore, OpDerefStore:
 		return []int{in.Left, in.Right}

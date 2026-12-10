@@ -1,0 +1,23 @@
+module float_comparisons
+import "std/io"
+fn main() -> i32 {
+    let zero: f64 = 0.0
+    let negative_zero: f64 = -0.0
+    let nan: f64 = zero / zero
+    if negative_zero != zero {
+        return 1
+    }
+    if nan == nan {
+        return 2
+    }
+    if nan != nan {
+        io.println("NaN unequal")
+    } else {
+        return 3
+    }
+    if nan < zero || nan <= zero || nan > zero || nan >= zero {
+        return 4
+    }
+    io.println("ordered comparisons false")
+    return 0
+}

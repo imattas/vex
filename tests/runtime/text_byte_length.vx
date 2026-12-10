@@ -1,0 +1,8 @@
+module text_byte_length
+import "std/text" as text
+import "std/io" as io
+fn main() {
+    io.println(text.byte_length("vex"))
+    io.println(text.byte_length("é"))
+    io.println(text.byte_length("🍣"))
+}

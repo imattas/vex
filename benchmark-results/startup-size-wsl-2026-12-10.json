@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "metric": "minimal_process_startup_and_stripped_size",
+  "method": "Build once before timing in release profile, strip the output, then measure direct launch through process exit.",
+  "created_utc": "2026-12-10T09:21:37.277176105Z",
+  "command": [
+    "<temporary-output>/program.stripped"
+  ],
+  "source": {
+    "path": "embedded:minimal-noop",
+    "sha256": "d21565c53692025169275634788d4de0ec9fcfe21ef180f4e847e83ed9e2cbba",
+    "bytes": 34,
+    "lines": 2
+  },
+  "environment": {
+    "os": "linux",
+    "os_version": "Linux 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 GNU/Linux",
+    "architecture": "amd64",
+    "cpu_model": "AMD Ryzen 7 7800X3D 8-Core Processor",
+    "logical_cpus": 8,
+    "memory_total_bytes": 33436618752,
+    "go_version": "go1.27.4",
+    "vex_version": "0.0.1-dev",
+    "clang_version": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+    "llvm_version": "21.1.8"
+  },
+  "warmup_count": 3,
+  "sample_count": 30,
+  "cache_state": "warmup_then_repeated; OS caches uncontrolled",
+  "samples": [
+    {
+      "elapsed_ns": 625488,
+      "peak_rss_bytes": 5083136
+    },
+    {
+      "elapsed_ns": 662974,
+      "peak_rss_bytes": 5083136
+    },
+    {
+      "elapsed_ns": 673559,
+      "peak_rss_bytes": 5083136
+    },
+    {
+      "elapsed_ns": 629901,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 645981,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 658776,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 648732,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 792254,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 634489,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 657027,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 709766,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 741692,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 680366,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 671058,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 758814,
+      "peak_rss_bytes": 5214208
+    },
+    {
+      "elapsed_ns": 642104,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 689814,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 731321,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 624551,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 692880,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 662242,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 716033,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 751511,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 655870,
+      "peak_rss_bytes": 5345280
+    },
+    {
+      "elapsed_ns": 729629,
+      "peak_rss_bytes": 5476352
+    },
+    {
+      "elapsed_ns": 697740,
+      "peak_rss_bytes": 5476352
+    },
+    {
+      "elapsed_ns": 687390,
+      "peak_rss_bytes": 5476352
+    },
+    {
+      "elapsed_ns": 712307,
+      "peak_rss_bytes": 5476352
+    },
+    {
+      "elapsed_ns": 769565,
+      "peak_rss_bytes": 5476352
+    },
+    {
+      "elapsed_ns": 757031,
+      "peak_rss_bytes": 5476352
+    }
+  ],
+  "elapsed": {
+    "median_ns": 683878,
+    "p95_ns": 769565
+  },
+  "peak_rss_bytes": 5476352,
+  "artifact": {
+    "stripped_bytes": 18800,
+    "dynamic_dependencies": [
+      "linux-vdso.so.1 (0x00007b75b1ca7000)",
+      "libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x00007b75b1a00000)",
+      "/lib64/ld-linux-x86-64.so.2 (0x00007b75b1ca9000)"
+    ]
+  },
+  "notes": [
+    "Process-level wall time includes CLI startup, source loading, and the selected command.",
+    "No cold-cache claim is made; warmup commands run first and OS caches are not controlled.",
+    "Peak RSS is collected from child process resource usage where the host exposes it; zero means unavailable.",
+    "Measurements are raw observations and do not indicate that any design target is met."
+  ]
+}

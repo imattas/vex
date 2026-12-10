@@ -39,9 +39,234 @@ func TestEmitCheckedArithmeticAndCFG(t *testing.T) {
 		t.Fatalf("Emit diagnostics: %+v", ds)
 	}
 	s := string(ir)
-	for _, want := range []string{"target triple = \"x86_64-unknown-linux-gnu\"", "@llvm.sadd.with.overflow.i32", "call void @vexrt_panic(i32 1)", "call void @vexrt_init(i32 12)", "call void @vexrt_os_set_arguments(i32 %argc, ptr %argv)", "define i32 @main(i32 %argc, ptr %argv)"} {
+	for _, want := range []string{"target triple = \"x86_64-unknown-linux-gnu\"", "@llvm.sadd.with.overflow.i32", "call void @vexrt_panic(i32 1)", "call void @vexrt_init(i32 13)", "call void @vexrt_os_set_arguments(i32 %argc, ptr %argv)", "define i32 @main(i32 %argc, ptr %argv)"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("IR missing %q:\n%s", want, s)
+		}
+	}
+}
+
+func TestEmitIntegerDivisionGuardsBeforeLLVMOperations(t *testing.T) {
+	src := []byte(`module integer_division_guards
+fn signed_divide(a: i8, b: i8) -> i8 { return a / b }
+fn signed_remainder(a: i8, b: i8) -> i8 { return a % b }
+fn unsigned_divide(a: u32, b: u32) -> u32 { return a / b }
+fn unsigned_remainder(a: u32, b: u32) -> u32 { return a % b }
+fn wide_divide(a: i128, b: i128) -> i128 { return a / b }
+`)
+	tokens, lexDiagnostics := lexer.Lex(source.New("integer-division-guards.vx", src))
+	if len(lexDiagnostics) != 0 {
+		t.Fatalf("lexer diagnostics: %+v", lexDiagnostics)
+	}
+	program, parseDiagnostics := parser.Parse(tokens)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parser diagnostics: %+v", parseDiagnostics)
+	}
+	typed, semaDiagnostics := sema.Check(program)
+	if len(semaDiagnostics) != 0 {
+		t.Fatalf("semantic diagnostics: %+v", semaDiagnostics)
+	}
+	module, lowerDiagnostics := lower.Lower(program, typed)
+	if len(lowerDiagnostics) != 0 {
+		t.Fatalf("lowering diagnostics: %+v", lowerDiagnostics)
+	}
+	ir, emitDiagnostics := Emit(module)
+	if len(emitDiagnostics) != 0 {
+		t.Fatalf("LLVM diagnostics: %+v", emitDiagnostics)
+	}
+	text := string(ir)
+	for _, operation := range []string{"sdiv i8", "srem i8", "udiv i32", "urem i32", "sdiv i128"} {
+		index := strings.Index(text, operation)
+		if index < 0 {
+			t.Errorf("IR missing %q:\n%s", operation, text)
+			continue
+		}
+		functionStart := strings.LastIndex(text[:index], "define ")
+		if functionStart < 0 {
+			t.Fatalf("cannot locate function for %q", operation)
+		}
+		functionEnd := strings.Index(text[index:], "}\n")
+		if functionEnd < 0 {
+			t.Fatalf("cannot locate end of function for %q", operation)
+		}
+		function := text[functionStart : index+functionEnd]
+		if !strings.Contains(function, "icmp eq ") || !strings.Contains(function, "@vexrt_panic(i32 1)") {
+			t.Errorf("%q has no explicit divisor safety guard:\n%s", operation, function)
+		}
+		operationIndex := strings.Index(function, operation)
+		zeroGuard := strings.Index(function, "icmp eq ")
+		trap := strings.Index(function, "@vexrt_panic(i32 1)")
+		if zeroGuard < 0 || trap < zeroGuard || operationIndex < trap || !strings.Contains(function[:operationIndex], "unreachable") {
+			t.Errorf("%q operation is not preceded by divisor guards and terminating trap blocks:\n%s", operation, function)
+		}
+		if strings.HasPrefix(operation, "sdiv") || strings.HasPrefix(operation, "srem") {
+			if !strings.Contains(function, " -128") && !strings.Contains(function, "-170141183460469231731687303715884105728") {
+				t.Errorf("%q has no signed minimum overflow guard:\n%s", operation, function)
+			}
+		}
+	}
+}
+
+func TestEmitTextByteLengthLoadsUtf8ByteCount(t *testing.T) {
+	src := []byte(`module text_byte_length
+import "std/text"
+fn main() -> i32 { return 0 }
+fn size(value: str) -> u64 { return text.byte_length(value) }
+`)
+	tokens, lexDiagnostics := lexer.Lex(source.New("text-byte-length.vx", src))
+	if len(lexDiagnostics) != 0 {
+		t.Fatalf("lexer diagnostics: %+v", lexDiagnostics)
+	}
+	program, parseDiagnostics := parser.Parse(tokens)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parser diagnostics: %+v", parseDiagnostics)
+	}
+	typed, semaDiagnostics := sema.Check(program)
+	if len(semaDiagnostics) != 0 {
+		t.Fatalf("sema diagnostics: %+v", semaDiagnostics)
+	}
+	module, lowerDiagnostics := lower.Lower(program, typed)
+	if len(lowerDiagnostics) != 0 {
+		t.Fatalf("lower diagnostics: %+v", lowerDiagnostics)
+	}
+	ir, diagnostics := Emit(module)
+	if len(diagnostics) != 0 {
+		t.Fatalf("LLVM diagnostics: %+v", diagnostics)
+	}
+	if !strings.Contains(string(ir), "extractvalue { ptr, i64 } %") {
+		t.Fatalf("LLVM IR did not extract the UTF-8 byte length from str:\n%s", ir)
+	}
+}
+
+func TestEmitIEEEFloatComparisonPredicates(t *testing.T) {
+	src := []byte(`module float_comparison_predicates
+fn main() -> i32 { return 0 }
+fn equal(a: f64, b: f64) -> bool { return a == b }
+fn unequal(a: f64, b: f64) -> bool { return a != b }
+fn less(a: f64, b: f64) -> bool { return a < b }
+fn less_equal(a: f64, b: f64) -> bool { return a <= b }
+fn greater(a: f64, b: f64) -> bool { return a > b }
+fn greater_equal(a: f64, b: f64) -> bool { return a >= b }
+`)
+	tokens, lexDiagnostics := lexer.Lex(source.New("float-comparison-predicates.vx", src))
+	if len(lexDiagnostics) != 0 {
+		t.Fatalf("lexer diagnostics: %+v", lexDiagnostics)
+	}
+	program, parseDiagnostics := parser.Parse(tokens)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parser diagnostics: %+v", parseDiagnostics)
+	}
+	typed, semaDiagnostics := sema.Check(program)
+	if len(semaDiagnostics) != 0 {
+		t.Fatalf("semantic diagnostics: %+v", semaDiagnostics)
+	}
+	module, lowerDiagnostics := lower.Lower(program, typed)
+	if len(lowerDiagnostics) != 0 {
+		t.Fatalf("lowering diagnostics: %+v", lowerDiagnostics)
+	}
+	ir, emitDiagnostics := Emit(module)
+	if len(emitDiagnostics) != 0 {
+		t.Fatalf("LLVM diagnostics: %+v", emitDiagnostics)
+	}
+	text := string(ir)
+	for _, predicate := range []string{"fcmp oeq double", "xor i1 %v4, true", "fcmp olt double", "fcmp ole double", "fcmp ogt double", "fcmp oge double"} {
+		if !strings.Contains(text, predicate) {
+			t.Errorf("LLVM IR missing IEEE predicate %q:\n%s", predicate, text)
+		}
+	}
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("clang is unavailable; optimized float predicate validation skipped")
+	}
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "float-comparisons.ll")
+	outputPath := filepath.Join(dir, "float-comparisons-o2.ll")
+	if err := os.WriteFile(inputPath, ir, 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(clang, "--target=x86_64-unknown-linux-gnu", "-x", "ir", "-S", "-emit-llvm", "-O2", inputPath, "-o", outputPath)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("clang optimized float IR: %v\n%s", err, output)
+	}
+	optimized, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	optimizedText := strings.ReplaceAll(string(optimized), "\r\n", "\n")
+	for _, predicate := range []string{"fcmp oeq double", "fcmp une double", "fcmp olt double", "fcmp ole double", "fcmp ogt double", "fcmp oge double"} {
+		if !strings.Contains(optimizedText, predicate) {
+			t.Errorf("optimized LLVM IR missing IEEE predicate %q:\n%s", predicate, optimizedText)
+		}
+	}
+}
+
+func TestOptimizedLLVMRetainsIntegerDivisionSafetyGuards(t *testing.T) {
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("clang is unavailable; optimized LLVM validation skipped")
+	}
+	src := []byte(`module optimized_division_guards
+fn signed_divide(a: i8, b: i8) -> i8 { return a / b }
+fn signed_remainder(a: i8, b: i8) -> i8 { return a % b }
+fn unsigned_divide(a: u32, b: u32) -> u32 { return a / b }
+fn unsigned_remainder(a: u32, b: u32) -> u32 { return a % b }
+fn wide_divide(a: i128, b: i128) -> i128 { return a / b }
+`)
+	tokens, lexDiagnostics := lexer.Lex(source.New("optimized-division-guards.vx", src))
+	if len(lexDiagnostics) != 0 {
+		t.Fatalf("lexer diagnostics: %+v", lexDiagnostics)
+	}
+	program, parseDiagnostics := parser.Parse(tokens)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parser diagnostics: %+v", parseDiagnostics)
+	}
+	typed, semaDiagnostics := sema.Check(program)
+	if len(semaDiagnostics) != 0 {
+		t.Fatalf("semantic diagnostics: %+v", semaDiagnostics)
+	}
+	module, lowerDiagnostics := lower.Lower(program, typed)
+	if len(lowerDiagnostics) != 0 {
+		t.Fatalf("lowering diagnostics: %+v", lowerDiagnostics)
+	}
+	ir, emitDiagnostics := Emit(module)
+	if len(emitDiagnostics) != 0 {
+		t.Fatalf("LLVM diagnostics: %+v", emitDiagnostics)
+	}
+	dir := t.TempDir()
+	inputPath := filepath.Join(dir, "division.ll")
+	outputPath := filepath.Join(dir, "division-o2.ll")
+	if err := os.WriteFile(inputPath, ir, 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(clang, "--target=x86_64-unknown-linux-gnu", "-x", "ir", "-S", "-emit-llvm", "-O2", inputPath, "-o", outputPath)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("clang optimized IR: %v\n%s", err, output)
+	}
+	optimized, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(optimized), "\r\n", "\n")
+	for _, operation := range []string{"sdiv i8", "srem i8", "udiv i32", "urem i32", "sdiv i128"} {
+		index := strings.Index(text, operation)
+		if index < 0 {
+			t.Errorf("optimized IR missing %q:\n%s", operation, text)
+			continue
+		}
+		functionStart := strings.LastIndex(text[:index], "define ")
+		functionEnd := strings.Index(text[index:], "}\n")
+		if functionStart < 0 || functionEnd < 0 {
+			t.Errorf("cannot identify optimized function for %q", operation)
+			continue
+		}
+		function := text[functionStart : index+functionEnd]
+		if !strings.Contains(function, "icmp eq ") || !strings.Contains(function, "@vexrt_panic(i32 1)") || !strings.Contains(function, "unreachable") {
+			t.Errorf("optimized %q lost its safety guard/trap path:\n%s", operation, function)
+		}
+		if strings.HasPrefix(operation, "sdiv") || strings.HasPrefix(operation, "srem") {
+			if !strings.Contains(function, " -128") && !strings.Contains(function, "-170141183460469231731687303715884105728") {
+				t.Errorf("optimized %q lost signed minimum overflow guard:\n%s", operation, function)
+			}
 		}
 	}
 }
@@ -629,6 +854,44 @@ fn write(path: []byte, data: []byte) -> Result<void, i32> { return filesystem.wr
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("std.fs.write_file LLVM IR missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestEmitStdFSRemoveFileAsTypedResult(t *testing.T) {
+	file := source.New("fs-remove-file.vx", []byte(`module fs_remove_file
+import "std/fs" as filesystem
+fn remove(path: []byte) -> Result<void, i32> { return filesystem.remove_file(path) }
+`))
+	tokens, lexDiagnostics := lexer.Lex(file)
+	if len(lexDiagnostics) != 0 {
+		t.Fatalf("lexer diagnostics: %+v", lexDiagnostics)
+	}
+	program, parseDiagnostics := parser.Parse(tokens)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parser diagnostics: %+v", parseDiagnostics)
+	}
+	checked, semanticDiagnostics := sema.Check(program)
+	if len(semanticDiagnostics) != 0 {
+		t.Fatalf("semantic diagnostics: %+v", semanticDiagnostics)
+	}
+	module, lowerDiagnostics := lower.Lower(program, checked)
+	if len(lowerDiagnostics) != 0 {
+		t.Fatalf("MIR diagnostics: %+v", lowerDiagnostics)
+	}
+	ir, emitDiagnostics := Emit(module)
+	if len(emitDiagnostics) != 0 {
+		t.Fatalf("LLVM diagnostics: %+v", emitDiagnostics)
+	}
+	text := string(ir)
+	for _, want := range []string{
+		"declare i32 @vexrt_fs_remove_file(ptr, i64, i64)",
+		"call i32 @vexrt_fs_remove_file(ptr",
+		"icmp eq i32",
+		"insertvalue %vex.enum.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("std.fs.remove_file LLVM IR missing %q:\n%s", want, text)
 		}
 	}
 }
@@ -1486,6 +1749,36 @@ func TestEmitStringLiteralMatchPatterns(t *testing.T) {
 	}
 	if !strings.Contains(string(ir), "call i32 @memcmp") {
 		t.Fatalf("string literal match did not lower through string equality:\n%s", ir)
+	}
+}
+
+func TestEmitIntegerRangeMatchComparisons(t *testing.T) {
+	sourceFile := source.New("range-pattern.vx", []byte("module ranges\nfn classify(value:i32)->i32{return match value{0..10=>1,10..=20=>2,_=>3}}\n"))
+	tokens, lexDiagnostics := lexer.Lex(sourceFile)
+	if len(lexDiagnostics) != 0 {
+		t.Fatalf("lex diagnostics: %+v", lexDiagnostics)
+	}
+	program, parseDiagnostics := parser.Parse(tokens)
+	if len(parseDiagnostics) != 0 {
+		t.Fatalf("parse diagnostics: %+v", parseDiagnostics)
+	}
+	typed, semaDiagnostics := sema.Check(program)
+	if len(semaDiagnostics) != 0 {
+		t.Fatalf("sema diagnostics: %+v", semaDiagnostics)
+	}
+	module, lowerDiagnostics := lower.Lower(program, typed)
+	if len(lowerDiagnostics) != 0 {
+		t.Fatalf("lower diagnostics: %+v", lowerDiagnostics)
+	}
+	ir, emitDiagnostics := Emit(module)
+	if len(emitDiagnostics) != 0 {
+		t.Fatalf("LLVM diagnostics: %+v", emitDiagnostics)
+	}
+	irText := string(ir)
+	for _, operator := range []string{"icmp sge", "icmp slt", "icmp sle", "and i1"} {
+		if !strings.Contains(irText, operator) {
+			t.Errorf("range pattern LLVM missing %q:\n%s", operator, ir)
+		}
 	}
 }
 

@@ -1,0 +1,6 @@
+module division_by_zero
+
+fn main() -> i32 {
+    let divisor = 0i32
+    return 1i32 / divisor
+}

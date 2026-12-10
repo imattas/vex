@@ -1,6 +1,34 @@
 package mir
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestStringLenOpcodeJSONAndVerifierShape(t *testing.T) {
+	encoded, err := json.Marshal(OpStringLen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != `"string_len"` {
+		t.Fatalf("OpStringLen JSON = %s, want %q", encoded, `"string_len"`)
+	}
+	module := Module{Functions: []Function{{
+		Name: "byte_length", Result: "u64", Params: []Param{{Name: "value", Type: "str"}}, Locals: []Local{{Name: "value", Type: "str"}},
+		Blocks: []Block{{Instructions: []Instruction{
+			{Dest: 0, Op: OpParameter, Type: "str", Slot: 0, Left: -1, Right: -1},
+			{Dest: 1, Op: OpStringLen, Type: "u64", Left: 0, Right: -1, Slot: -1},
+		}, Terminator: Terminator{Op: TermReturn, Value: 1, Then: -1, Else: -1}}},
+	}}}
+	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
+	if diagnostics := Verify(&module); len(diagnostics) != 0 {
+		t.Fatalf("valid string_len instruction rejected: %+v", diagnostics)
+	}
+	module.Functions[0].Blocks[0].Instructions[1].Type = "i64"
+	if diagnostics := Verify(&module); !hasVerifyCode(diagnostics, "VX-MV076") {
+		t.Fatalf("string_len with wrong result type accepted: %+v", diagnostics)
+	}
+}
 
 func TestVerifyRequiresExactlyOneCallTarget(t *testing.T) {
 	base := Module{Functions: []Function{{
@@ -147,6 +175,26 @@ func TestVerifyFSWriteFileCallShape(t *testing.T) {
 	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
 	if diagnostics := Verify(&module); !hasVerifyCode(diagnostics, "VX-M033") {
 		t.Fatalf("fs.write_file without a safepoint accepted: %+v", diagnostics)
+	}
+}
+
+func TestVerifyFSRemoveFileCallShape(t *testing.T) {
+	result := Enum{Name: "Result<void, i32>", Variants: []string{"Ok", "Err"}, VariantFields: [][]Field{{}, {{Name: "error", Type: "i32"}}}}
+	module := Module{Enums: []Enum{result}, Functions: []Function{{
+		Name: "remove", Result: "void", Params: []Param{{Name: "path", Type: "[]u8"}}, Locals: []Local{{Name: "path", Type: "[]u8"}},
+		Blocks: []Block{{Instructions: []Instruction{
+			{Dest: 0, Op: OpParameter, Type: "[]u8", Slot: 0},
+			{Dest: 1, Op: OpCall, Type: "Result<void, i32>", Callee: "fs.remove_file", Left: -1, Args: []int{0}, Safepoint: true},
+		}, Terminator: Terminator{Op: TermReturn, Value: -1, Then: -1, Else: -1}}},
+	}}}
+	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
+	if diagnostics := Verify(&module); len(diagnostics) != 0 {
+		t.Fatalf("valid fs.remove_file call rejected: %+v", diagnostics)
+	}
+	module.Functions[0].Blocks[0].Instructions[1].Safepoint = false
+	module.Functions[0].RootMaps = ComputeRootMaps(module.Functions[0], nil, nil)
+	if diagnostics := Verify(&module); !hasVerifyCode(diagnostics, "VX-M033") {
+		t.Fatalf("fs.remove_file without a safepoint accepted: %+v", diagnostics)
 	}
 }
 

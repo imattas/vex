@@ -2338,6 +2338,33 @@ fn main() -> i32 { let values: [2]i32 = [10, 20]; var total: i32 = 0; for item i
 	}
 }
 
+func TestLowerTextByteLengthAsPureMIRInstruction(t *testing.T) {
+	module, diagnostics := lowerSource(t, `module text_bytes
+import "std/text"
+fn main() -> i32 { return 0 }
+fn size(value: str) -> u64 { return text.byte_length(value) }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("text.byte_length lowering diagnostics: %+v", diagnostics)
+	}
+	if diagnostics := Verify(module); len(diagnostics) != 0 {
+		t.Fatalf("text.byte_length MIR verification: %+v", diagnostics)
+	}
+	for _, function := range module.Functions {
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instructions {
+				if instruction.Op == OpStringLen {
+					if instruction.Type != "u64" || instruction.Safepoint {
+						t.Fatalf("string length operation has wrong type/safepoint: %+v", instruction)
+					}
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("text.byte_length did not lower to OpStringLen")
+}
+
 func TestLowerArrayToSlicePromotesBackingArray(t *testing.T) {
 	module, diagnostics := lowerSource(t, `module test
 fn first(items: []i32) -> i32 { return items[0] }
@@ -2366,6 +2393,70 @@ fn main() -> i32 {
 		}
 	}
 	t.Fatal("array-to-slice conversion did not lower to OpSlice")
+}
+
+func TestLowerTemporaryArrayToReadonlySlicePromotesBackingArray(t *testing.T) {
+	module, diagnostics := lowerSource(t, `module test
+fn first(items: []i32) -> i32 { return items[0] }
+fn main() -> i32 { return first([10i32, 20i32][..]) }`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("temporary slice lowering diagnostics: %+v", diagnostics)
+	}
+	main := module.Functions[1]
+	temporarySlot := -1
+	for slot, local := range main.Locals {
+		if strings.HasPrefix(local.Name, "$slice.temporary.") {
+			if !local.Promoted || local.Type != "[2]i32" {
+				t.Fatalf("temporary slice backing local is not promoted [2]i32: %+v", local)
+			}
+			temporarySlot = slot
+		}
+	}
+	if temporarySlot < 0 {
+		t.Fatal("temporary array backing local was not created")
+	}
+	stored, viewed := false, false
+	for _, block := range main.Blocks {
+		for _, instruction := range block.Instructions {
+			if instruction.Op == OpStore && instruction.Slot == temporarySlot && instruction.Type == "[2]i32" {
+				stored = true
+			}
+			if instruction.Op == OpSlice && instruction.Slot == temporarySlot && instruction.Type == "[]i32" {
+				viewed = true
+			}
+		}
+	}
+	if !stored || !viewed {
+		t.Fatalf("temporary backing not stored before slice construction: stored=%t viewed=%t", stored, viewed)
+	}
+	if diagnostics := Verify(module); len(diagnostics) != 0 {
+		t.Fatalf("temporary slice MIR verification: %+v", diagnostics)
+	}
+}
+
+func TestLowerReturnedTemporaryArraySlicePromotesBackingArray(t *testing.T) {
+	module, diagnostics := lowerSource(t, `module test
+fn make_view() -> []str { return ["first", "second"][..] }
+fn main() { let view = make_view(); let first = view[0] }`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("returned temporary slice lowering diagnostics: %+v", diagnostics)
+	}
+	makeView := module.Functions[0]
+	var backingSlot = -1
+	for slot, local := range makeView.Locals {
+		if strings.HasPrefix(local.Name, "$slice.temporary.") {
+			if !local.Promoted || local.Type != "[2]str" {
+				t.Fatalf("returned slice backing local is not promoted [2]str: %+v", local)
+			}
+			backingSlot = slot
+		}
+	}
+	if backingSlot < 0 {
+		t.Fatal("returned temporary slice backing local was not created")
+	}
+	if diagnostics := Verify(module); len(diagnostics) != 0 {
+		t.Fatalf("returned temporary slice MIR verification: %+v", diagnostics)
+	}
 }
 
 func TestLowerSliceRangeChecksAndPreservesViewType(t *testing.T) {
@@ -3273,6 +3364,29 @@ func TestLowerIntegerRangeLoop(t *testing.T) {
 	}
 	if ds := Verify(m); len(ds) != 0 {
 		t.Fatalf("range MIR verification: %#v", ds)
+	}
+}
+
+func TestLowerIntegerRangeMatchConditions(t *testing.T) {
+	module, diagnostics := lowerSource(t, `module test
+fn choose(value: i32) -> i32 { return match value { 0..10 => 1, 10..=20 => 2, _ => 3 } }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("range match lowering diagnostics: %+v", diagnostics)
+	}
+	if diagnostics := Verify(module); len(diagnostics) != 0 {
+		t.Fatalf("range match MIR verification: %+v", diagnostics)
+	}
+	operators := map[string]int{}
+	for _, block := range module.Functions[0].Blocks {
+		for _, instruction := range block.Instructions {
+			if instruction.Op == OpBinary {
+				operators[instruction.Text]++
+			}
+		}
+	}
+	if operators[">="] != 2 || operators["<"] != 1 || operators["<="] != 1 || operators["&&"] != 2 {
+		t.Fatalf("range comparison operators = %#v, want two lower, one exclusive upper, one inclusive upper and two conjunctions", operators)
 	}
 }
 

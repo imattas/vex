@@ -1,0 +1,4 @@
+module string_slice_unimplemented
+fn first_character(text: str) -> str {
+    return text[0..1]
+}

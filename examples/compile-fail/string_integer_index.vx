@@ -1,0 +1,4 @@
+module string_integer_index
+fn first_byte(text: str) -> byte {
+    return text[0]
+}

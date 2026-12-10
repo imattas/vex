@@ -1,0 +1,23 @@
+module temporary_slice_view_runtime
+import "std/io"
+fn make_view() -> [] str {
+    return ["first", "second"][..]
+}
+fn first_after_allocation(values: [] i32) -> i32 {
+    let allocated = f"allocation {42}"
+    return values[0]
+}
+fn main() -> i32 {
+    let escaped = make_view()
+    let allocation_one = f"allocate {1}"
+    let allocation_two = f"allocate {2}"
+    let allocation_three = f"allocate {3}"
+    io.println(escaped[0])
+    io.println(escaped[1])
+    io.println(allocation_one)
+    io.println(allocation_two)
+    io.println(allocation_three)
+    let first = first_after_allocation([41i32, 42i32][..])
+    io.println(first)
+    return 0
+}

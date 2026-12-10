@@ -218,6 +218,30 @@ fn read_from(buffer: []mut byte) { let result = io.read_some() }
 	}
 }
 
+func TestStdFSRemoveFileIsTypedAndExplicit(t *testing.T) {
+	valid := `module main
+import "std/fs" as filesystem
+fn remove(path: []byte) -> Result<void, i32> { return filesystem.remove_file(path) }
+`
+	if diagnostics := checkText(valid); len(diagnostics) != 0 {
+		t.Fatalf("fs.remove_file rejected a valid byte path: %+v", diagnostics)
+	}
+	for _, invalid := range []struct{ source, code string }{
+		{`module main
+import "std/fs"
+fn remove() { let result = fs.remove_file() }
+`, "VX-T020"},
+		{`module main
+import "std/fs"
+fn remove() { let result = fs.remove_file("file.txt") }
+`, "VX-T027"},
+	} {
+		if diagnostics := checkText(invalid.source); !hasDiagnostic(diagnostics, invalid.code) {
+			t.Errorf("invalid fs.remove_file diagnostics = %+v, want %s", diagnostics, invalid.code)
+		}
+	}
+}
+
 func TestStdIOWriteAllIsTypedAndExplicit(t *testing.T) {
 	valid := `module main
 import "std/io" as output
@@ -515,6 +539,31 @@ fn bad(d: u64) { let r = time.sleep(d) }
 	} {
 		if diagnostics := checkText(invalid.source); !hasDiagnostic(diagnostics, invalid.code) {
 			t.Errorf("invalid Duration use diagnostics = %+v, want %s", diagnostics, invalid.code)
+		}
+	}
+}
+
+func TestStdTextByteLengthUsesUtf8StringAndAlias(t *testing.T) {
+	valid := `module main
+import "std/text" as unicode_text
+fn bytes(value: str) -> u64 { return unicode_text.byte_length(value) }
+fn main() -> i32 { return 0 }
+`
+	if diagnostics := checkText(valid); len(diagnostics) != 0 {
+		t.Fatalf("std.text byte_length rejected: %+v", diagnostics)
+	}
+	for _, invalid := range []string{
+		`module main
+import "std/text"
+fn bad() { let n = text.byte_length(true) }
+`,
+		`module main
+import "std/text"
+fn bad() { let n = text.byte_length("a", "b") }
+`,
+	} {
+		if diagnostics := checkText(invalid); !hasDiagnostic(diagnostics, "VX-T027") && !hasDiagnostic(diagnostics, "VX-T020") {
+			t.Errorf("invalid std.text call diagnostics = %+v", diagnostics)
 		}
 	}
 }
@@ -1101,16 +1150,20 @@ func TestRejectsImplicitArrayToSliceCall(t *testing.T) {
 fn first(items: []i32) -> i32 { return items[0] }
 fn main() -> i32 { let values: [2]i32 = [10, 20]; return first(values) }`
 	diagnostics := checkText(source)
-	if len(diagnostics) != 1 || diagnostics[0].Code != "VX-T027" || !strings.Contains(diagnostics[0].Message, "explicit view") {
+	if len(diagnostics) != 1 || diagnostics[0].Code != "VX-T027" || !strings.Contains(diagnostics[0].Message, "explicit range view") {
 		t.Fatalf("implicit array-to-slice call should request an explicit view, got %+v", diagnostics)
 	}
 	temporary := checkText("module main\nfn first(items: []i32) -> i32 { return items[0] }\nfn main() -> i32 { return first([10i32, 20i32]) }\n")
-	if len(temporary) != 1 || temporary[0].Code != "VX-T027" || !strings.Contains(temporary[0].Message, "explicit view") {
+	if len(temporary) != 1 || temporary[0].Code != "VX-T027" || !strings.Contains(temporary[0].Message, "explicit range view") {
 		t.Fatalf("temporary array argument should also request an explicit view, got %+v", temporary)
 	}
-	unsliceableTemporary := checkText("module main\nfn first(items: []i32) -> i32 { return items[0] }\nfn main() -> i32 { return first([10i32, 20i32][..]) }\n")
-	if len(unsliceableTemporary) == 0 || unsliceableTemporary[0].Code != "VX-T027" {
-		t.Fatalf("a temporary fixed array must not be sliceable, got %+v", unsliceableTemporary)
+	readOnlyTemporary := checkText("module main\nfn first(items: []i32) -> i32 { return items[0] }\nfn main() -> i32 { return first([10i32, 20i32][..]) }\n")
+	if len(readOnlyTemporary) != 0 {
+		t.Fatalf("an explicit temporary array view should be accepted for a read-only slice, got %+v", readOnlyTemporary)
+	}
+	mutableTemporary := checkText("module main\nfn write(items: []mut i32) { items[0] = 99 }\nfn main() { write([10i32, 20i32][..]) }\n")
+	if !hasDiagnostic(mutableTemporary, "VX-T009") {
+		t.Fatalf("a temporary array must not create a mutable slice view, got %+v", mutableTemporary)
 	}
 }
 
@@ -1208,7 +1261,7 @@ func TestRejectsImplicitGenericArrayToSliceCall(t *testing.T) {
 fn first<T>(items: []T) -> T { return items[0] }
 fn main() -> i32 { let values: [2]i32 = [10, 20]; return first(values) }`
 	diagnostics := checkText(source)
-	if len(diagnostics) != 1 || diagnostics[0].Code != "VX-T027" || !strings.Contains(diagnostics[0].Message, "explicit view") {
+	if len(diagnostics) != 1 || diagnostics[0].Code != "VX-T027" || !strings.Contains(diagnostics[0].Message, "explicit range view") {
 		t.Fatalf("generic array-to-slice call should request an explicit view, got %+v", diagnostics)
 	}
 }
@@ -2141,6 +2194,45 @@ func TestPositionalEnumPayloadLiteralDiagnosticsAndCoverage(t *testing.T) {
 				t.Fatalf("diagnostics = %+v, want %s", diagnostics, tc.code)
 			}
 		})
+	}
+}
+
+func TestIntegerRangePatternsNeedCatchAllAndValidateEndpoints(t *testing.T) {
+	cases := []struct {
+		name, source, code string
+	}{
+		{"needs fallback", "module main\nfn f(value: i32) -> i32 { return match value { 0..10 => 1 } }\n", "VX-T065"},
+		{"matching endpoint types", "module main\nfn f(value: i32) -> i32 { return match value { 0..10 => 1, _ => 2 } }\n", ""},
+		{"reject reversed range", "module main\nfn f(value: i32) -> i32 { return match value { 10..0 => 1, _ => 2 } }\n", "VX-T063"},
+		{"reject empty exclusive range", "module main\nfn f(value: i32) -> i32 { return match value { 10..10 => 1, _ => 2 } }\n", "VX-T063"},
+		{"reject endpoint type mismatch", "module main\nfn f(value: i32) -> i32 { return match value { 0u32..10u32 => 1, _ => 2 } }\n", "VX-T027"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diagnostics := checkText(tc.source)
+			if tc.code == "" {
+				for _, diagnostic := range diagnostics {
+					if diagnostic.Severity == SeverityError {
+						t.Fatalf("valid range pattern diagnostics: %+v", diagnostics)
+					}
+				}
+				return
+			}
+			if !hasDiagnostic(diagnostics, tc.code) {
+				t.Fatalf("diagnostics=%+v, want %s", diagnostics, tc.code)
+			}
+		})
+	}
+}
+
+func TestOverlappingIntegerRangePatternsWarnSeparatelyFromCoverage(t *testing.T) {
+	diagnostics := checkText("module main\nfn f(value: i32) -> i32 { return match value { 0..10 => 1, 5..=12 => 2, _ => 3 } }\n")
+	found := false
+	for _, diagnostic := range diagnostics {
+		found = found || diagnostic.Code == "VX-T071" && strings.Contains(diagnostic.Message, "range pattern overlaps")
+	}
+	if !found {
+		t.Fatalf("overlapping ranges lacked the targeted warning: %+v", diagnostics)
 	}
 }
 
@@ -3463,6 +3555,26 @@ func TestFixedArrayLiteralAndIndexSemantics(t *testing.T) {
 		}
 	}
 }
+
+func TestStringIndexingHasTargetedDiagnostic(t *testing.T) {
+	diagnostics := checkText("module main\nfn invalid(text: str) -> byte { return text[0] }\n")
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code == "VX-T099" && strings.Contains(diagnostic.Message, "str is validated UTF-8 text") {
+			return
+		}
+	}
+	t.Fatalf("string indexing diagnostic = %+v, want VX-T099", diagnostics)
+}
+
+func TestStringSlicingHasTargetedDiagnostic(t *testing.T) {
+	diagnostics := checkText("module main\nfn invalid(text: str) -> str { return text[0..1] }\n")
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Code == "VX-T100" {
+			return
+		}
+	}
+	t.Fatalf("string slicing diagnostic = %+v, want VX-T100", diagnostics)
+}
 func TestBitwiseAndShiftOperatorsRequireIntegers(t *testing.T) {
 	for _, source := range []string{
 
@@ -3883,6 +3995,42 @@ func TestTypedTopLevelConstant(t *testing.T) {
 		t.Fatalf("expected unknown name diagnostic in constant expression: %+v", diagnostics)
 	}
 }
+func TestConstantEvaluationResourceLimits(t *testing.T) {
+	if diagnostics := checkText("module main\nconst Value: i32 = 1 + 2 * 3\nfn main() {}\n"); len(diagnostics) != 0 {
+		t.Fatalf("small constant should fold normally: %+v", diagnostics)
+	}
+	deepSigns := strings.Repeat("+-", maxConstantExpressionDepth/2+20)
+	deep := "module main\nconst Deep: i32 = " + deepSigns + "1\nfn main() {}\n"
+	if diagnostics := checkText(deep); !hasDiagnostic(diagnostics, "VX-T098") {
+		t.Fatalf("over-depth constant should report VX-T098, got %+v", diagnostics)
+	}
+	large := "module main\nconst Large = 0x1" + strings.Repeat("0", maxConstantIntegerBits/4+16) + "\nfn main() {}\n"
+	if diagnostics := checkText(large); !hasDiagnostic(diagnostics, "VX-T098") {
+		t.Fatalf("over-limit integer should report VX-T098, got %+v", diagnostics)
+	}
+
+	var broad parser.Expr
+	level := make([]parser.Expr, maxConstantExpressionNodes+1)
+	for index := range level {
+		level[index] = &parser.LiteralExpr{Kind: lexer.Integer, Text: "1"}
+	}
+	for len(level) > 1 {
+		next := make([]parser.Expr, 0, (len(level)+1)/2)
+		for index := 0; index < len(level); index += 2 {
+			if index+1 == len(level) {
+				next = append(next, level[index])
+				continue
+			}
+			next = append(next, &parser.BinaryExpr{Operator: lexer.Plus, Left: level[index], Right: level[index+1]})
+		}
+		level = next
+	}
+	broad = level[0]
+	if exceeded, _ := constantExpressionExceedsBudget(broad); !exceeded {
+		t.Fatal("constant preflight accepted a tree over the node budget")
+	}
+}
+
 func TestStructLiteralFieldAccessAndByValueCalls(t *testing.T) {
 	source := "module main\nstruct Point { x: i32, y: i32 }\nfn identity(value: Point) -> Point { return value }\nfn main() -> i32 { let point: Point = identity(Point { x: 20, y: 22 }); return point.x + point.y }\n"
 	if diagnostics := checkText(source); len(diagnostics) != 0 {

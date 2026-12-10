@@ -310,6 +310,9 @@ func (l *lowerer) prepareDefers(body *parser.BlockStmt) {
 	}
 	visitExpr = func(expr parser.Expr) {
 		switch node := expr.(type) {
+		case *parser.RangePattern:
+			visitExpr(node.Start)
+			visitExpr(node.End)
 		case *parser.UnaryExpr:
 			visitExpr(node.Operand)
 		case *parser.BinaryExpr:
@@ -511,6 +514,8 @@ func (l *lowerer) prepareHIRDefers(block *hir.BlockStmt) {
 				visitExpr(argument)
 			}
 		case *hir.CheckedCastExpr:
+			visitExpr(node.Value)
+		case *hir.StringLenExpr:
 			visitExpr(node.Value)
 		case *hir.AggregateExpr:
 			for _, element := range node.Elements {
@@ -1279,6 +1284,10 @@ func (l *lowerer) hirMatchStatement(node *hir.MatchStmt) {
 				patternValue = -1
 			case hir.MatchLiteral:
 				patternValue = l.hirExpr(arm.Pattern.Literal)
+			case hir.MatchRange:
+				condition := l.hirRangePatternCondition(arm.Pattern, matchValue)
+				l.term(mir.Terminator{Op: mir.TermCondBranch, Value: condition, Then: armBlock, Else: nextCheck})
+				patternValue = -1
 			case hir.MatchStruct:
 				condition := l.hirStructPatternCondition(arm.Pattern, enumValue)
 				l.term(mir.Terminator{Op: mir.TermCondBranch, Value: condition, Then: armBlock, Else: nextCheck})
@@ -1291,7 +1300,7 @@ func (l *lowerer) hirMatchStatement(node *hir.MatchStmt) {
 				l.fail("VX-M099", "unsupported HIR match statement pattern", arm.Pattern.Span)
 				return
 			}
-			if arm.Pattern.Kind != hir.MatchStruct && arm.Pattern.Kind != hir.MatchTuple && arm.Pattern.Kind != hir.MatchEnumVariant {
+			if arm.Pattern.Kind != hir.MatchStruct && arm.Pattern.Kind != hir.MatchTuple && arm.Pattern.Kind != hir.MatchEnumVariant && arm.Pattern.Kind != hir.MatchRange {
 				condition := l.value()
 				l.emit(mir.Instruction{Dest: condition, Op: mir.OpBinary, Type: "bool", Left: matchValue, Right: patternValue, Text: "=="})
 				l.term(mir.Terminator{Op: mir.TermCondBranch, Value: condition, Then: armBlock, Else: nextCheck})
@@ -2487,15 +2496,22 @@ func (l *lowerer) expr(e parser.Expr) int {
 		objectType := l.typeOf(n.Object)
 		var base int
 		if _, element, isArray := lowerArrayParts(objectType); isArray {
-			name, named := n.Object.(*parser.NameExpr)
-			if !named {
-				l.fail("VX-M011", "slicing a fixed array requires a named local array", n.Object.SourceSpan())
-				return -1
-			}
-			slot, found := l.names[name.Name]
-			if !found || slot < 0 || slot >= len(l.fn.Locals) || l.fn.Locals[slot].Type != objectType {
-				l.fail("VX-M011", "slice source is not a local array", n.Object.SourceSpan())
-				return -1
+			var slot int
+			if name, named := n.Object.(*parser.NameExpr); named {
+				var found bool
+				slot, found = l.names[name.Name]
+				if !found || slot < 0 || slot >= len(l.fn.Locals) || l.fn.Locals[slot].Type != objectType {
+					l.fail("VX-M011", "slice source is not a local array", n.Object.SourceSpan())
+					return -1
+				}
+			} else {
+				array := l.expr(n.Object)
+				if l.terminated() {
+					return -1
+				}
+				slot = len(l.fn.Locals)
+				l.fn.Locals = append(l.fn.Locals, mir.Local{Name: "$slice.temporary." + strconv.Itoa(slot), Type: objectType, Promoted: true})
+				l.emit(mir.Instruction{Dest: -1, Op: mir.OpStore, Type: objectType, Slot: slot, Left: array, Right: -1})
 			}
 			l.fn.Locals[slot].Promoted = true
 			base = l.value()
@@ -2607,6 +2623,12 @@ func (l *lowerer) expr(e parser.Expr) int {
 		} else if field, yes := n.Callee.(*parser.FieldExpr); yes {
 			if l.types != nil && l.types.CallTargets[n] != "" {
 				name = l.types.CallTargets[n]
+				if name == "text.byte_length" {
+					value := l.expr(n.Arguments[0])
+					dest := l.value()
+					l.emit(mir.Instruction{Dest: dest, Op: mir.OpStringLen, Type: "u64", Left: value, Right: -1, Slot: -1})
+					return dest
+				}
 				if methodCall, exists := l.types.MethodCalls[n]; exists {
 					receiver := l.expr(methodCall.Receiver)
 					args = append(args, receiver)
@@ -2910,15 +2932,22 @@ func (l *lowerer) hirExpr(expression hir.Expr) int {
 		objectType := node.Object.ExprType()
 		var base int
 		if _, element, isArray := lowerArrayParts(objectType); isArray {
-			name, named := node.Object.(*hir.NameExpr)
-			if !named {
-				l.fail("VX-M011", "slicing a fixed array requires a named local array", node.Object.SourceSpan())
-				return -1
-			}
-			slot, found := l.names[name.Name]
-			if !found || slot < 0 || slot >= len(l.fn.Locals) || l.fn.Locals[slot].Type != objectType {
-				l.fail("VX-M011", "slice source is not a local array", node.Object.SourceSpan())
-				return -1
+			var slot int
+			if name, named := node.Object.(*hir.NameExpr); named {
+				var found bool
+				slot, found = l.names[name.Name]
+				if !found || slot < 0 || slot >= len(l.fn.Locals) || l.fn.Locals[slot].Type != objectType {
+					l.fail("VX-M011", "slice source is not a local array", node.Object.SourceSpan())
+					return -1
+				}
+			} else {
+				array := l.hirExpr(node.Object)
+				if l.terminated() {
+					return -1
+				}
+				slot = len(l.fn.Locals)
+				l.fn.Locals = append(l.fn.Locals, mir.Local{Name: "$slice.temporary." + strconv.Itoa(slot), Type: objectType, Promoted: true})
+				l.emit(mir.Instruction{Dest: -1, Op: mir.OpStore, Type: objectType, Slot: slot, Left: array, Right: -1})
 			}
 			l.fn.Locals[slot].Promoted = true
 			base = l.value()
@@ -2952,6 +2981,14 @@ func (l *lowerer) hirExpr(expression hir.Expr) int {
 		}
 		result := l.value()
 		l.emit(mir.Instruction{Dest: result, Op: mir.OpSliceRange, Type: typ, Left: base, Right: start, Args: []int{end}, Slot: -1})
+		return result
+	case *hir.StringLenExpr:
+		value := l.hirExpr(node.Value)
+		if l.terminated() {
+			return -1
+		}
+		result := l.value()
+		l.emit(mir.Instruction{Dest: result, Op: mir.OpStringLen, Type: "u64", Left: value, Right: -1, Slot: -1})
 		return result
 	case *hir.PropagateExpr:
 		sourceValue := l.hirExpr(node.Value)
@@ -3413,6 +3450,22 @@ func (l *lowerer) hirNestedPatternCondition(pattern hir.MatchPattern, value int)
 	}
 }
 
+func (l *lowerer) hirRangePatternCondition(pattern hir.MatchPattern, value int) int {
+	start := l.hirExpr(pattern.RangeStart)
+	end := l.hirExpr(pattern.RangeEnd)
+	lowerCheck := l.value()
+	l.emit(mir.Instruction{Dest: lowerCheck, Op: mir.OpBinary, Type: "bool", Left: value, Right: start, Text: ">="})
+	upperCheck := l.value()
+	upperOperator := "<"
+	if pattern.Inclusive {
+		upperOperator = "<="
+	}
+	l.emit(mir.Instruction{Dest: upperCheck, Op: mir.OpBinary, Type: "bool", Left: value, Right: end, Text: upperOperator})
+	condition := l.value()
+	l.emit(mir.Instruction{Dest: condition, Op: mir.OpBinary, Type: "bool", Left: lowerCheck, Right: upperCheck, Text: "&&"})
+	return condition
+}
+
 func (l *lowerer) hirEnumVariantPatternCondition(pattern hir.MatchPattern, value int) int {
 	enum := l.types.Enums[pattern.Type]
 	if enum == nil || pattern.Tag < 0 || pattern.Tag >= len(enum.Variants) {
@@ -3582,6 +3635,10 @@ func (l *lowerer) hirMatchExpression(node *hir.MatchExpr) int {
 				patternValue = -1
 			case hir.MatchLiteral:
 				patternValue = l.hirExpr(arm.Pattern.Literal)
+			case hir.MatchRange:
+				condition := l.hirRangePatternCondition(arm.Pattern, matchValue)
+				l.term(mir.Terminator{Op: mir.TermCondBranch, Value: condition, Then: armBlock, Else: nextCheck})
+				patternValue = -1
 			case hir.MatchStruct:
 				condition := l.hirStructPatternCondition(arm.Pattern, enumValue)
 				l.term(mir.Terminator{Op: mir.TermCondBranch, Value: condition, Then: armBlock, Else: nextCheck})
@@ -3595,7 +3652,7 @@ func (l *lowerer) hirMatchExpression(node *hir.MatchExpr) int {
 				l.term(mir.Terminator{Op: mir.TermUnreachable, Value: -1, Then: -1, Else: -1})
 				return -1
 			}
-			if arm.Pattern.Kind != hir.MatchStruct && arm.Pattern.Kind != hir.MatchTuple && arm.Pattern.Kind != hir.MatchEnumVariant {
+			if arm.Pattern.Kind != hir.MatchStruct && arm.Pattern.Kind != hir.MatchTuple && arm.Pattern.Kind != hir.MatchEnumVariant && arm.Pattern.Kind != hir.MatchRange {
 				condition := l.value()
 				l.emit(mir.Instruction{Dest: condition, Op: mir.OpBinary, Type: "bool", Left: matchValue, Right: patternValue, Text: "=="})
 				l.term(mir.Terminator{Op: mir.TermCondBranch, Value: condition, Then: armBlock, Else: nextCheck})

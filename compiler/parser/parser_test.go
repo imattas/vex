@@ -58,6 +58,33 @@ fn f(values: [2]i32) { for value in values { let copy = value }; for i in 0..2 {
 	}
 }
 
+func TestParsesIntegerRangeMatchPatterns(t *testing.T) {
+	program, diagnostics := parse(t, `module main
+fn classify(value: i32) -> i32 { return match value { 0..10 => 1, 10..=20 => 2, _ => 3 } }
+`)
+	if len(diagnostics) != 0 {
+		t.Fatalf("range pattern parse diagnostics: %+v", diagnostics)
+	}
+	match := program.Declarations[0].(*Function).Body.Statements[0].(*ReturnStmt).Value.(*MatchExpr)
+	first, ok := match.Arms[0].Pattern.(*RangePattern)
+	if !ok || first.Inclusive || first.Start == nil || first.End == nil {
+		t.Fatalf("exclusive range pattern = %#v", match.Arms[0].Pattern)
+	}
+	second, ok := match.Arms[1].Pattern.(*RangePattern)
+	if !ok || !second.Inclusive {
+		t.Fatalf("inclusive range pattern = %#v", match.Arms[1].Pattern)
+	}
+}
+
+func TestRangePatternMissingUpperBoundHasDiagnostic(t *testing.T) {
+	program, diagnostics := parse(t, `module main
+fn classify(value: i32) -> i32 { return match value { 0.. => 1, _ => 2 } }
+`)
+	if len(program.Declarations) == 0 || len(diagnostics) == 0 || diagnostics[0].Code != "VX-P025" {
+		t.Fatalf("program=%#v diagnostics=%+v, want VX-P025", program, diagnostics)
+	}
+}
+
 func TestParserRecoversAcrossDiagnosedBareCRLines(t *testing.T) {
 	file := source.New("bare-cr.vx", []byte("module main\rfn first() {}\rfn second() {}"))
 	tokens, lexDiagnostics := lexer.Lex(file)

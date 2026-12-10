@@ -48,6 +48,17 @@ func TestFormatPreservesNeverFunctionResult(t *testing.T) {
 	}
 }
 
+func TestFormatPreservesTextByteLengthCall(t *testing.T) {
+	input := []byte("module text_bytes\nimport \"std/text\" as text\nfn size(value:str)->u64{return text.byte_length(value)}\n")
+	formatted, diagnostics := Format(source.New("text-bytes.vx", input))
+	if len(diagnostics) != 0 {
+		t.Fatalf("text byte-length formatting diagnostics: %+v", diagnostics)
+	}
+	if !bytes.Contains(formatted, []byte("text.byte_length(value)")) {
+		t.Fatalf("formatter changed std.text call:\n%s", formatted)
+	}
+}
+
 func TestFormatPreservesUnaryBitwiseNot(t *testing.T) {
 	input := []byte("module bitwise\nfn invert(value:i32)->i32{return ~value}\nfn masked(value:i32)->i32{return ~(value&3)}\nfn propagated(value:Option<i32>)->i32{return value?&3}\n")
 	formatted, diagnostics := Format(source.New("bitwise-not.vx", input))
@@ -211,6 +222,22 @@ func TestFormatPreservesExplicitIOWriteAllBytesCall(t *testing.T) {
 	again, diagnostics := Format(source.New("formatted.vx", formatted))
 	if len(diagnostics) != 0 || !bytes.Equal(formatted, again) {
 		t.Fatalf("io.write_all_bytes formatting is not idempotent: %+v\n%s", diagnostics, again)
+	}
+}
+
+func TestFormatPreservesExplicitFSRemoveFileCall(t *testing.T) {
+	input := []byte("module filesystem\nimport \"std/fs\" as fs\nfn remove(path: []byte) -> Result<void, i32> { return fs.remove_file(path) }\n")
+	formatted, diagnostics := Format(source.New("fs-remove-file.vx", input))
+	if len(diagnostics) != 0 {
+		t.Fatalf("Format diagnostics: %+v", diagnostics)
+	}
+	want := "module filesystem\nimport \"std/fs\" as fs\nfn remove(path: [] byte) -> Result<void, i32> {\n    return fs.remove_file(path)\n}\n"
+	if string(formatted) != want {
+		t.Fatalf("Format = %q, want %q", formatted, want)
+	}
+	again, diagnostics := Format(source.New("fs-remove-file.vx", formatted))
+	if len(diagnostics) != 0 || string(again) != want {
+		t.Fatalf("second Format = %q, diagnostics=%+v", again, diagnostics)
 	}
 }
 
@@ -441,6 +468,23 @@ func TestFormatAddsTrailingCommasToMultilineGenericLists(t *testing.T) {
 	invalid = []byte("module demo\nfn invalid<T,, U>(value: T) -> T { return value }\n")
 	if output, diagnostics := Format(source.New("invalid-generic-parameters.vx", invalid)); len(diagnostics) == 0 || output != nil {
 		t.Fatalf("formatter must reject duplicate generic parameter commas, got output %q and diagnostics %+v", output, diagnostics)
+	}
+}
+
+func TestFormatPreservesIntegerRangePatterns(t *testing.T) {
+	input := []byte("module demo\nfn classify(value:i32)->i32{return match value{0..10=>1,10..=20=>2,_=>3}}\n")
+	formatted, diagnostics := Format(source.New("range-pattern.vx", input))
+	if len(diagnostics) != 0 {
+		t.Fatalf("range pattern formatting diagnostics: %+v", diagnostics)
+	}
+	for _, want := range []string{"0..10 => 1", "10..=20 => 2"} {
+		if !bytes.Contains(formatted, []byte(want)) {
+			t.Errorf("formatted range pattern missing %q:\n%s", want, formatted)
+		}
+	}
+	again, diagnostics := Format(source.New("range-pattern.vx", formatted))
+	if len(diagnostics) != 0 || !bytes.Equal(formatted, again) {
+		t.Fatalf("range pattern formatting is not idempotent: diagnostics=%+v\n%s", diagnostics, again)
 	}
 }
 

@@ -451,6 +451,11 @@ func specializeExpr(expression parser.Expr, substitutions map[string]string) par
 		return nil
 	}
 	switch node := expression.(type) {
+	case *parser.RangePattern:
+		copy := *node
+		copy.Start = specializeExpr(node.Start, substitutions)
+		copy.End = specializeExpr(node.End, substitutions)
+		return &copy
 	case *parser.NameExpr:
 		copy := *node
 		return &copy

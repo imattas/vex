@@ -1,0 +1,7 @@
+module integer_range_reversed
+fn choose(value: i32) -> i32 {
+    return match value {
+        10..0 => 1,
+        _ => 0,
+    }
+}

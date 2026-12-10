@@ -1420,11 +1420,37 @@ func (p *parser) isStructLiteralStartInCondition() bool {
 }
 
 func (p *parser) matchPatternExpression() Expr {
+	start := p.current().Span.Start
 	previous := p.noStructLiteral
 	p.noStructLiteral = false
 	expr := p.expression(0)
 	p.noStructLiteral = previous
-	return expr
+	if !p.at(lexer.DotDot) && !p.at(lexer.DotDotEqual) {
+		return expr
+	}
+	inclusive := p.match(lexer.DotDotEqual)
+	if !inclusive {
+		p.advance()
+	}
+	if !startsPatternEndpoint(p.current().Kind) {
+		p.error("VX-P025", "range pattern requires an upper endpoint", p.current().Span)
+		return &RangePattern{Start: expr, Inclusive: inclusive, Span: p.span(start, p.previous().Span.End)}
+	}
+	endStart := p.pos
+	end := p.expression(1)
+	if p.pos == endStart {
+		p.error("VX-P025", "range pattern requires an upper endpoint", p.current().Span)
+	}
+	return &RangePattern{Start: expr, End: end, Inclusive: inclusive, Span: p.span(start, end.SourceSpan().End)}
+}
+
+func startsPatternEndpoint(kind lexer.Kind) bool {
+	switch kind {
+	case lexer.Integer, lexer.Identifier, lexer.Plus, lexer.Minus, lexer.LParen:
+		return true
+	default:
+		return false
+	}
 }
 
 func (p *parser) nestedExpression() Expr {

@@ -166,7 +166,7 @@ func execute(cfg config, stdout io.Writer) error {
 			return fmt.Errorf("write startup fixture: %w", err)
 		}
 	}
-	info, err := readSource(sourcePath)
+	info, err := readSource(sourcePath, root)
 	if err != nil {
 		return err
 	}
@@ -175,6 +175,7 @@ func execute(cfg config, stdout io.Writer) error {
 		return err
 	}
 	defer cleanup()
+	recordedCommand := sanitizeCommand(command, cfg.mode, cfg.vex, sourcePath, info.Path)
 
 	commandIndex := 0
 	samples, err := collectTimedSamples(cfg.warmup, cfg.samples, func() (sample, error) {
@@ -203,7 +204,7 @@ func execute(cfg config, stdout io.Writer) error {
 		Metric:        metricName(cfg.mode),
 		Method:        methodDescription(cfg.mode, cfg.warmup),
 		CreatedUTC:    time.Now().UTC().Format(time.RFC3339Nano),
-		Command:       command,
+		Command:       recordedCommand,
 		Source:        info,
 		Environment:   metadata,
 		WarmupCount:   cfg.warmup,
@@ -221,6 +222,23 @@ func execute(cfg config, stdout io.Writer) error {
 		},
 	}
 	return writeResult(stdout, cfg.output, cfg.root, res)
+}
+
+func sanitizeCommand(command []string, mode, vexPath, sourcePath, sourceIdentity string) []string {
+	result := append([]string(nil), command...)
+	for index, arg := range result {
+		switch {
+		case arg == vexPath:
+			result[index] = "vex"
+		case arg == sourcePath:
+			result[index] = sourceIdentity
+		case mode == "build" && index == len(result)-1:
+			result[index] = "<fresh-output-path>"
+		case mode == "startup-size" && index == 0:
+			result[index] = "<embedded-minimal-executable>"
+		}
+	}
+	return result
 }
 
 func prepareCommand(cfg config, sourcePath string) ([]string, *artifactInfo, func(), error) {
@@ -311,7 +329,7 @@ func summarize(values []int64) summary {
 	return summary{MedianNS: median, P95NS: ordered[p95Index]}
 }
 
-func readSource(path string) (sourceInfo, error) {
+func readSource(path, root string) (sourceInfo, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return sourceInfo{}, fmt.Errorf("read benchmark source: %w", err)
@@ -328,7 +346,19 @@ func readSource(path string) (sourceInfo, error) {
 	if err != nil {
 		return sourceInfo{}, err
 	}
-	return sourceInfo{Path: abs, SHA256: hex.EncodeToString(hash[:]), Bytes: len(data), Lines: lines}, nil
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return sourceInfo{}, err
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	if err != nil {
+		return sourceInfo{}, err
+	}
+	identity := filepath.ToSlash(rel)
+	if rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		identity = "external/" + filepath.Base(abs)
+	}
+	return sourceInfo{Path: identity, SHA256: hex.EncodeToString(hash[:]), Bytes: len(data), Lines: lines}, nil
 }
 
 func collectEnvironment(root, vexPath string) environment {

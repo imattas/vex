@@ -48,6 +48,9 @@ const (
 	maxGenericStructInstances                = 16384
 	maxGenericInstantiationDepth             = 256
 	maxGenericFunctionSpecializations        = 16384
+	maxConstantExpressionDepth               = 256
+	maxConstantExpressionNodes               = 100000
+	maxConstantIntegerBits                   = 1 << 20
 )
 
 type Type struct{ Name string }
@@ -193,6 +196,7 @@ type checker struct {
 	cryptoAliases                     map[string]map[string]bool
 	osAliases                         map[string]map[string]bool
 	fsAliases                         map[string]map[string]bool
+	textAliases                       map[string]map[string]bool
 	ioImports                         map[string]map[string]parser.Import
 	ioUsed                            map[string]map[string]bool
 	allConstants                      map[string]bool
@@ -262,7 +266,7 @@ func CheckWithOptions(program *parser.Program, options CheckOptions) (*Result, [
 	} else if options.MaxGenericFunctionSpecializations > maxGenericFunctionSpecializations {
 		options.MaxGenericFunctionSpecializations = maxGenericFunctionSpecializations
 	}
-	c := &checker{program: program, result: &Result{ExprTypes: make(map[parser.Expr]Type), Functions: make(map[string]FunctionType), Methods: make(map[string]FunctionType), Constants: make(map[string]*parser.Constant), Structs: make(map[string]*parser.StructDecl), Enums: make(map[string]*parser.EnumDecl), Interfaces: make(map[string]*parser.InterfaceDecl), FieldIndices: make(map[*parser.FieldExpr]int), FieldDereferences: make(map[*parser.FieldExpr]bool), BorrowedTemporaries: make(map[*parser.UnaryExpr]bool), BorrowedFields: make(map[*parser.UnaryExpr]bool), EnumTags: make(map[parser.Expr]int), MatchReturns: make(map[*parser.MatchStmt]bool), Propagations: make(map[*parser.PropagateExpr]PropagationInfo), CallTargets: make(map[*parser.CallExpr]string), DisplayTargets: make(map[parser.Expr]string), FunctionValues: make(map[*parser.NameExpr]string), NameTargets: make(map[*parser.NameExpr]source.Span), MethodCalls: make(map[*parser.CallExpr]MethodCallInfo), ClosureCaptures: make(map[*parser.ClosureExpr][]ClosureCapture), ClosureParameters: make(map[*parser.ClosureExpr][]Type)}, functions: make(map[string]FunctionType), methodFunctions: make(map[*parser.Function]FunctionType), methods: make(map[string]FunctionType), root: newScope(nil), ioAliases: make(map[string]map[string]bool), testingAliases: make(map[string]map[string]bool), mathAliases: make(map[string]map[string]bool), timeAliases: make(map[string]map[string]bool), cryptoAliases: make(map[string]map[string]bool), osAliases: make(map[string]map[string]bool), fsAliases: make(map[string]map[string]bool), allConstants: make(map[string]bool), constantDecls: make(map[string]*parser.Constant), constantState: make(map[string]uint8), structs: make(map[string]*parser.StructDecl), enums: make(map[string]*parser.EnumDecl), interfaces: make(map[string]*parser.InterfaceDecl), instantiating: make(map[string]bool), maxGenericEnumInstances: options.MaxGenericEnumInstances, maxGenericStructInstances: options.MaxGenericStructInstances, maxGenericInstantiationDepth: options.MaxGenericInstantiationDepth, maxGenericFunctionSpecializations: options.MaxGenericFunctionSpecializations, warnUnusedLocals: options.WarnUnusedLocals, lintedFunctions: make(map[*parser.Function]bool)}
+	c := &checker{program: program, result: &Result{ExprTypes: make(map[parser.Expr]Type), Functions: make(map[string]FunctionType), Methods: make(map[string]FunctionType), Constants: make(map[string]*parser.Constant), Structs: make(map[string]*parser.StructDecl), Enums: make(map[string]*parser.EnumDecl), Interfaces: make(map[string]*parser.InterfaceDecl), FieldIndices: make(map[*parser.FieldExpr]int), FieldDereferences: make(map[*parser.FieldExpr]bool), BorrowedTemporaries: make(map[*parser.UnaryExpr]bool), BorrowedFields: make(map[*parser.UnaryExpr]bool), EnumTags: make(map[parser.Expr]int), MatchReturns: make(map[*parser.MatchStmt]bool), Propagations: make(map[*parser.PropagateExpr]PropagationInfo), CallTargets: make(map[*parser.CallExpr]string), DisplayTargets: make(map[parser.Expr]string), FunctionValues: make(map[*parser.NameExpr]string), NameTargets: make(map[*parser.NameExpr]source.Span), MethodCalls: make(map[*parser.CallExpr]MethodCallInfo), ClosureCaptures: make(map[*parser.ClosureExpr][]ClosureCapture), ClosureParameters: make(map[*parser.ClosureExpr][]Type)}, functions: make(map[string]FunctionType), methodFunctions: make(map[*parser.Function]FunctionType), methods: make(map[string]FunctionType), root: newScope(nil), ioAliases: make(map[string]map[string]bool), testingAliases: make(map[string]map[string]bool), mathAliases: make(map[string]map[string]bool), timeAliases: make(map[string]map[string]bool), cryptoAliases: make(map[string]map[string]bool), osAliases: make(map[string]map[string]bool), fsAliases: make(map[string]map[string]bool), textAliases: make(map[string]map[string]bool), allConstants: make(map[string]bool), constantDecls: make(map[string]*parser.Constant), constantState: make(map[string]uint8), structs: make(map[string]*parser.StructDecl), enums: make(map[string]*parser.EnumDecl), interfaces: make(map[string]*parser.InterfaceDecl), instantiating: make(map[string]bool), maxGenericEnumInstances: options.MaxGenericEnumInstances, maxGenericStructInstances: options.MaxGenericStructInstances, maxGenericInstantiationDepth: options.MaxGenericInstantiationDepth, maxGenericFunctionSpecializations: options.MaxGenericFunctionSpecializations, warnUnusedLocals: options.WarnUnusedLocals, lintedFunctions: make(map[*parser.Function]bool)}
 	for _, enum := range preludeEnums() {
 		c.enums[enum.Name] = enum
 		c.result.Enums[enum.Name] = enum
@@ -353,6 +357,8 @@ func CheckWithOptions(program *parser.Program, options CheckOptions) (*Result, [
 			aliasMap = c.osAliases
 		case stdlib.Filesystem:
 			aliasMap = c.fsAliases
+		case stdlib.Text:
+			aliasMap = c.textAliases
 		}
 		aliases := aliasMap[imp.Span.File]
 		if aliases == nil {
@@ -945,6 +951,9 @@ func (c *checker) rewriteIfTypes(node *parser.IfStmt, resolve func(string) (stri
 
 func (c *checker) rewriteExprTypes(expr parser.Expr, resolve func(string) (string, bool)) {
 	switch node := expr.(type) {
+	case *parser.RangePattern:
+		c.rewriteExprTypes(node.Start, resolve)
+		c.rewriteExprTypes(node.End, resolve)
 	case *parser.ClosureExpr:
 		for index := range node.Parameters {
 			if node.Parameters[index].Type != "" {
@@ -1131,7 +1140,7 @@ func (c *checker) requireExplicitSliceView(want, got Type, argument parser.Expr)
 	if _, _, isArray := arrayTypeParts(got.Name); !isArray {
 		return false
 	}
-	c.error("VX-T027", "fixed arrays are not implicitly converted to slices; pass an explicit view such as 'values[..]'", argument.SourceSpan())
+	c.error("VX-T027", "fixed arrays are not implicitly converted to slices; add an explicit range view (for example, 'values[..]')", argument.SourceSpan())
 	return true
 }
 
@@ -1303,6 +1312,11 @@ func (c *checker) resolveConstant(name string) bool {
 		return false
 	}
 	c.constantState[name] = 1
+	if tooLarge, span := constantExpressionExceedsBudget(constant.Value); tooLarge {
+		c.error("VX-T098", "constant expression exceeds compiler resource limits (depth 256, 100000 syntax nodes, or 1048576 integer bits)", span)
+		c.constantState[name] = 2
+		return false
+	}
 	var visit func(parser.Expr) bool
 	visit = func(expr parser.Expr) bool {
 		switch n := expr.(type) {
@@ -1347,9 +1361,11 @@ func (c *checker) resolveConstant(name string) bool {
 		c.requireCompatible(typ, actual, constant.Value)
 	}
 	if isInteger(typ) {
-		value, ok, divZero := evaluateIntegerConstant(c.resolveConstantReferences(constant.Value))
+		value, ok, divZero, tooLarge := evaluateIntegerConstantBounded(c.resolveConstantReferences(constant.Value))
 		if divZero {
 			c.error("VX-T041", "division by zero in constant expression", constant.Value.SourceSpan())
+		} else if tooLarge {
+			c.error("VX-T098", "constant integer exceeds the compiler's 1048576-bit resource limit", constant.Value.SourceSpan())
 		} else if ok {
 			if !integerValueFits(value, typ.Name) {
 				c.error("VX-T024", "constant expression overflows "+typ.Name, constant.Value.SourceSpan())
@@ -1589,30 +1605,56 @@ func (c *checker) resolveConstantReferences(expr parser.Expr) parser.Expr {
 }
 
 func evaluateIntegerConstant(expr parser.Expr) (*big.Int, bool, bool) {
+	value, ok, divZero, _ := evaluateIntegerConstantBounded(expr)
+	return value, ok, divZero
+}
+
+func evaluateIntegerConstantBounded(expr parser.Expr) (*big.Int, bool, bool, bool) {
+	remaining := maxConstantExpressionNodes
+	return evaluateIntegerConstantWithBudget(expr, 0, &remaining)
+}
+
+func evaluateIntegerConstantWithBudget(expr parser.Expr, depth int, remaining *int) (*big.Int, bool, bool, bool) {
+	*remaining--
+	if *remaining < 0 || depth > maxConstantExpressionDepth {
+		return nil, false, false, true
+	}
 	switch n := expr.(type) {
 	case *parser.LiteralExpr:
 		if n.Kind != lexer.Integer {
-			return nil, false, false
+			return nil, false, false, false
 		}
 		v, ok := integerMagnitude(n.Text)
-		return v, ok, false
+		if ok && v.BitLen() > maxConstantIntegerBits {
+			return nil, false, false, true
+		}
+		return v, ok, false, false
 	case *parser.UnaryExpr:
-		v, ok, divZero := evaluateIntegerConstant(n.Operand)
+		v, ok, divZero, tooLarge := evaluateIntegerConstantWithBudget(n.Operand, depth+1, remaining)
+		if tooLarge {
+			return nil, false, false, true
+		}
 		if !ok || divZero || (n.Operator != lexer.Minus && n.Operator != lexer.Plus) {
-			return nil, false, divZero
+			return nil, false, divZero, false
 		}
 		if n.Operator == lexer.Minus {
-			return new(big.Int).Neg(v), true, false
+			return new(big.Int).Neg(v), true, false, false
 		}
-		return v, true, false
+		return v, true, false, false
 	case *parser.BinaryExpr:
-		a, ok, divZero := evaluateIntegerConstant(n.Left)
-		if !ok || divZero {
-			return nil, false, divZero
+		a, ok, divZero, tooLarge := evaluateIntegerConstantWithBudget(n.Left, depth+1, remaining)
+		if tooLarge {
+			return nil, false, false, true
 		}
-		b, ok, divZero := evaluateIntegerConstant(n.Right)
 		if !ok || divZero {
-			return nil, false, divZero
+			return nil, false, divZero, false
+		}
+		b, ok, divZero, tooLarge := evaluateIntegerConstantWithBudget(n.Right, depth+1, remaining)
+		if tooLarge {
+			return nil, false, false, true
+		}
+		if !ok || divZero {
+			return nil, false, divZero, false
 		}
 		r := new(big.Int)
 		switch n.Operator {
@@ -1624,21 +1666,76 @@ func evaluateIntegerConstant(expr parser.Expr) (*big.Int, bool, bool) {
 			r.Mul(a, b)
 		case lexer.Slash:
 			if b.Sign() == 0 {
-				return nil, false, true
+				return nil, false, true, false
 			}
 			r.Quo(a, b)
 		case lexer.Percent:
 			if b.Sign() == 0 {
-				return nil, false, true
+				return nil, false, true, false
 			}
 			r.Rem(a, b)
 		default:
-			return nil, false, false
+			return nil, false, false, false
 		}
-		return r, true, false
+		if r.BitLen() > maxConstantIntegerBits {
+			return nil, false, false, true
+		}
+		return r, true, false, false
 	default:
-		return nil, false, false
+		return nil, false, false, false
 	}
+}
+
+func constantExpressionExceedsBudget(expr parser.Expr) (bool, source.Span) {
+	remaining := maxConstantExpressionNodes
+	var visit func(parser.Expr, int) (bool, source.Span)
+	visit = func(current parser.Expr, depth int) (bool, source.Span) {
+		if current == nil {
+			return false, source.Span{}
+		}
+		remaining--
+		if remaining < 0 || depth > maxConstantExpressionDepth {
+			return true, current.SourceSpan()
+		}
+		switch node := current.(type) {
+		case *parser.RangePattern:
+			if tooLarge, span := visit(node.Start, depth+1); tooLarge {
+				return true, span
+			}
+			return visit(node.End, depth+1)
+		case *parser.LiteralExpr:
+			if node.Kind == lexer.Integer {
+				text := node.Text
+				for _, suffix := range []string{"i128", "u128", "i64", "u64", "i32", "u32", "i16", "u16", "i8", "u8", "uint", "int", "byte"} {
+					text = strings.TrimSuffix(text, suffix)
+				}
+				text = strings.ReplaceAll(text, "_", "")
+				base := 10
+				if len(text) > 2 && text[0] == '0' {
+					switch text[1] {
+					case 'b', 'B':
+						base, text = 2, text[2:]
+					case 'o', 'O':
+						base, text = 8, text[2:]
+					case 'x', 'X':
+						base, text = 16, text[2:]
+					}
+				}
+				if len(text) > maxConstantIntegerDigits(base) {
+					return true, current.SourceSpan()
+				}
+			}
+		case *parser.UnaryExpr:
+			return visit(node.Operand, depth+1)
+		case *parser.BinaryExpr:
+			if tooLarge, span := visit(node.Left, depth+1); tooLarge {
+				return true, span
+			}
+			return visit(node.Right, depth+1)
+		}
+		return false, source.Span{}
+	}
+	return visit(expr, 0)
 }
 
 func integerValueFits(value *big.Int, typ string) bool {
@@ -2431,6 +2528,123 @@ func (c *checker) bindLiteralOrPattern(pattern parser.Expr, expected Type) bool 
 	return true
 }
 
+func (c *checker) checkIntegerRangePattern(pattern *parser.RangePattern, expected Type) Type {
+	invalid := Type{Name: "<error>"}
+	if !isInteger(expected) {
+		c.error("VX-T063", "range patterns currently require an integer scrutinee", pattern.Span)
+		return invalid
+	}
+	if pattern.Start == nil || pattern.End == nil {
+		return invalid
+	}
+	startType := c.expression(pattern.Start, expected)
+	endType := c.expression(pattern.End, expected)
+	if startType.Name != expected.Name || endType.Name != expected.Name {
+		return invalid
+	}
+	start, startOK, startDivZero := evaluateIntegerConstant(c.resolveConstantReferences(pattern.Start))
+	end, endOK, endDivZero := evaluateIntegerConstant(c.resolveConstantReferences(pattern.End))
+	if !startOK || !endOK || startDivZero || endDivZero {
+		c.error("VX-T063", "range pattern endpoints must be compile-time integer constants", pattern.Span)
+		return invalid
+	}
+	if !integerValueFits(start, expected.Name) || !integerValueFits(end, expected.Name) {
+		c.error("VX-T024", "range pattern endpoint is outside the range of "+expected.Name, pattern.Span)
+		return invalid
+	}
+	if start.Cmp(end) > 0 || start.Cmp(end) == 0 && !pattern.Inclusive {
+		c.error("VX-T063", "range pattern lower endpoint must be less than its upper endpoint", pattern.Span)
+		return invalid
+	}
+	c.result.ExprTypes[pattern] = expected
+	return expected
+}
+
+func hasIntegerRangePatternsStmt(arms []parser.MatchArm) bool {
+	for _, arm := range arms {
+		if containsIntegerRangePattern(arm.Pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasIntegerRangePatternsExpr(arms []parser.MatchExprArm) bool {
+	for _, arm := range arms {
+		if containsIntegerRangePattern(arm.Pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsIntegerRangePattern(pattern parser.Expr) bool {
+	switch node := pattern.(type) {
+	case *parser.RangePattern:
+		return true
+	case *parser.BinaryExpr:
+		return containsIntegerRangePattern(node.Left) || containsIntegerRangePattern(node.Right)
+	case *parser.TupleExpr:
+		for _, element := range node.Elements {
+			if containsIntegerRangePattern(element) {
+				return true
+			}
+		}
+	case *parser.CallExpr:
+		for _, argument := range node.Arguments {
+			if containsIntegerRangePattern(argument) {
+				return true
+			}
+		}
+	case *parser.StructLiteralExpr:
+		for _, field := range node.Fields {
+			if containsIntegerRangePattern(field.Value) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type constantIntegerRange struct {
+	start, end *big.Int
+	inclusive  bool
+}
+
+func checkRangeOverlapWarnings(c *checker, arms []parser.MatchArm) {
+	var ranges []constantIntegerRange
+	for _, arm := range arms {
+		if arm.Guard != nil {
+			continue
+		}
+		pattern, ok := arm.Pattern.(*parser.RangePattern)
+		if !ok || pattern.Start == nil || pattern.End == nil {
+			continue
+		}
+		start, startOK, startDivZero := evaluateIntegerConstant(c.resolveConstantReferences(pattern.Start))
+		end, endOK, endDivZero := evaluateIntegerConstant(c.resolveConstantReferences(pattern.End))
+		if !startOK || !endOK || startDivZero || endDivZero {
+			continue
+		}
+		current := constantIntegerRange{start: start, end: end, inclusive: pattern.Inclusive}
+		for _, prior := range ranges {
+			if current.start.Cmp(prior.end) <= 0 && (prior.inclusive || current.start.Cmp(prior.end) < 0) && prior.start.Cmp(current.end) <= 0 && (current.inclusive || prior.start.Cmp(current.end) < 0) {
+				c.warning("VX-T071", "range pattern overlaps an earlier unguarded range", pattern.Span)
+				break
+			}
+		}
+		ranges = append(ranges, current)
+	}
+}
+
+func checkRangeOverlapWarningsExpr(c *checker, arms []parser.MatchExprArm) {
+	converted := make([]parser.MatchArm, 0, len(arms))
+	for _, arm := range arms {
+		converted = append(converted, parser.MatchArm{Pattern: arm.Pattern, Guard: arm.Guard})
+	}
+	checkRangeOverlapWarnings(c, converted)
+}
+
 func floatPatternBits(expr parser.Expr) int {
 	switch n := expr.(type) {
 	case *parser.LiteralExpr:
@@ -2505,13 +2719,18 @@ func (c *checker) matchStatement(node *parser.MatchStmt) bool {
 		coveragePatterns[index], coverageGuards[index] = arm.Pattern, arm.Guard != nil
 	}
 	coverage := c.analyzeMatchCoverage(valueType.Name, coveragePatterns, coverageGuards)
+	checkRangeOverlapWarnings(c, node.Arms)
 	_, tupleMatch := tupleTypeParts(valueType.Name)
-	allReturn := (enum != nil || literalMatch || c.structs[valueType.Name] != nil || tupleMatch) && len(node.Arms) > 0
+	integerMatch := integerBits(valueType.Name) != 0
+	allReturn := (enum != nil || literalMatch || c.structs[valueType.Name] != nil || tupleMatch || integerMatch) && len(node.Arms) > 0
 	orBindingSets := make(map[*parser.BlockStmt]string)
 	for armIndex, arm := range node.Arms {
 		c.restoreInitialization(before)
 		diagnosticsBeforeArm := len(c.diagnostics)
 		coverageUnreachable := coverage.unreachable[armIndex]
+		if _, isRange := arm.Pattern.(*parser.RangePattern); isRange {
+			coverageUnreachable = false
+		}
 		unreachableArm := coverageUnreachable
 		oldScope := c.root
 		c.root = newScope(oldScope)
@@ -2612,6 +2831,8 @@ func (c *checker) matchStatement(node *parser.MatchStmt) bool {
 			patternType = Type{Name: enumName}
 			c.result.EnumTags[arm.Pattern] = tag
 			c.result.ExprTypes[arm.Pattern] = patternType
+		} else if rangePattern, isRange := arm.Pattern.(*parser.RangePattern); isRange {
+			patternType = c.checkIntegerRangePattern(rangePattern, valueType)
 		} else if _, tuple := arm.Pattern.(*parser.TupleExpr); tuple {
 			patternType = valueType
 		} else if _, structPattern := arm.Pattern.(*parser.StructLiteralExpr); structPattern && c.structs[arm.Pattern.(*parser.StructLiteralExpr).Type] != nil {
@@ -2640,9 +2861,10 @@ func (c *checker) matchStatement(node *parser.MatchStmt) bool {
 				allReturn = false
 			}
 		}
+		_, rangeArm := arm.Pattern.(*parser.RangePattern)
 		_, tupleArm := arm.Pattern.(*parser.TupleExpr)
 		_, structArm := arm.Pattern.(*parser.StructLiteralExpr)
-		if variant == nil && !catchAll && !tupleArm && !structArm && !isLiteralPattern(arm.Pattern) {
+		if variant == nil && !catchAll && !rangeArm && !tupleArm && !structArm && !isLiteralPattern(arm.Pattern) {
 			c.error("VX-T063", "enum match arm must name a qualified variant", arm.Pattern.SourceSpan())
 			allReturn = false
 		} else if enum != nil && patternType.Name != enum.Name {
@@ -2723,6 +2945,9 @@ func (c *checker) matchStatement(node *parser.MatchStmt) bool {
 			c.error("VX-T065", "non-exhaustive match; add a missing nested payload case or wildcard", node.Span)
 			allReturn = false
 		}
+	} else if enum == nil && integerMatch && !hasCatchAll && hasIntegerRangePatternsStmt(node.Arms) {
+		c.error("VX-T065", "non-exhaustive integer match; add a wildcard or binding arm", node.Span)
+		allReturn = false
 	} else if enum == nil && literalMatch && !hasCatchAll {
 		if valueType.Name == "bool" {
 			for _, key := range []string{"bool:false", "bool:true"} {
@@ -3405,6 +3630,9 @@ func (c *checker) expression(expr parser.Expr, expected Type) Type {
 			}
 		} else if element, _, slice := sliceTypeParts(objectType.Name); slice {
 			typ = Type{Name: element}
+		} else if objectType.Name == "str" {
+			c.error("VX-T099", "strings cannot be indexed by integer; str is validated UTF-8 text, not a byte slice", n.Span)
+			typ = Type{Name: "<error>"}
 		} else if objectType.Name != "<error>" {
 			c.error("VX-T017", "indexing requires a fixed-size array in this compiler stage", n.Object.SourceSpan())
 			typ = Type{Name: "<error>"}
@@ -3427,15 +3655,15 @@ func (c *checker) expression(expr parser.Expr, expected Type) Type {
 		if isArray {
 			_, arrayElementType, _ := arrayTypeParts(objectType.Name)
 			elementType = arrayElementType
-			if _, named := n.Object.(*parser.NameExpr); !named {
-				c.error("VX-T027", "slicing a fixed array requires a named local array", n.Object.SourceSpan())
-			} else if name, _ := n.Object.(*parser.NameExpr); name != nil {
+			if name, named := n.Object.(*parser.NameExpr); named {
 				if local := c.root.find(name.Name); local != nil {
 					sourceMutable = local.mutable
 				}
 			}
 		} else if element, mutable, slice := sliceTypeParts(objectType.Name); slice {
 			elementType, sourceMutable = element, mutable
+		} else if objectType.Name == "str" {
+			c.error("VX-T100", "string slicing is not implemented in this compiler stage", n.Object.SourceSpan())
 		} else if objectType.Name != "<error>" {
 			c.error("VX-T017", "slicing requires a fixed-size array or slice", n.Object.SourceSpan())
 		}
@@ -4807,6 +5035,7 @@ func (c *checker) matchExpression(node *parser.MatchExpr, expected Type) Type {
 		coveragePatterns[index], coverageGuards[index] = arm.Pattern, arm.Guard != nil
 	}
 	coverage := c.analyzeMatchCoverage(valueType.Name, coveragePatterns, coverageGuards)
+	checkRangeOverlapWarningsExpr(c, node.Arms)
 	orBindingSets := make(map[parser.Expr]string)
 	beforeArms := c.initializationState()
 	armStates := make([]map[*local]bool, 0, len(node.Arms))
@@ -4902,6 +5131,9 @@ func (c *checker) matchExpression(node *parser.MatchExpr, expected Type) Type {
 			}
 		}
 		coverageUnreachable := coverage.unreachable[armIndex]
+		if _, isRange := arm.Pattern.(*parser.RangePattern); isRange {
+			coverageUnreachable = false
+		}
 		if arm.OrGroup {
 			signature := c.orBindingSignature()
 			if previous, exists := orBindingSets[arm.Value]; exists && previous != signature {
@@ -4919,6 +5151,8 @@ func (c *checker) matchExpression(node *parser.MatchExpr, expected Type) Type {
 			patternType = Type{Name: enumName}
 			c.result.EnumTags[arm.Pattern] = tag
 			c.result.ExprTypes[arm.Pattern] = patternType
+		} else if rangePattern, isRange := arm.Pattern.(*parser.RangePattern); isRange {
+			patternType = c.checkIntegerRangePattern(rangePattern, valueType)
 		} else if _, tuple := arm.Pattern.(*parser.TupleExpr); tuple {
 			patternType = valueType
 		} else if _, structPattern := arm.Pattern.(*parser.StructLiteralExpr); structPattern && c.structs[arm.Pattern.(*parser.StructLiteralExpr).Type] != nil {
@@ -5031,6 +5265,7 @@ func (c *checker) matchExpression(node *parser.MatchExpr, expected Type) Type {
 		item.initialized = initialized
 	}
 	_, tupleMatch := tupleTypeParts(valueType.Name)
+	integerMatch := integerBits(valueType.Name) != 0
 	hasCatchAll = coverage.exhaustive
 	if tupleMatch && !hasCatchAll {
 		c.error("VX-T065", "non-exhaustive tuple match; add an irrefutable tuple binding or wildcard", node.Span)
@@ -5056,6 +5291,9 @@ func (c *checker) matchExpression(node *parser.MatchExpr, expected Type) Type {
 			c.error("VX-T065", "non-exhaustive match; add a missing nested payload case or wildcard", node.Span)
 			resultType = Type{Name: "<error>"}
 		}
+	} else if enum == nil && integerMatch && !hasCatchAll && hasIntegerRangePatternsExpr(node.Arms) {
+		c.error("VX-T065", "non-exhaustive integer match; add a wildcard or binding arm", node.Span)
+		resultType = Type{Name: "<error>"}
 	} else if enum == nil && literalMatch && !hasCatchAll {
 		if valueType.Name == "bool" {
 			for _, key := range []string{"bool:false", "bool:true"} {
@@ -5268,6 +5506,27 @@ func (c *checker) call(call *parser.CallExpr, expected Type) Type {
 				c.ioUsed[base.Span.File] = used
 			}
 			used[base.Name] = true
+			if field.Name == "remove_file" {
+				if len(call.Arguments) != 1 {
+					c.error("VX-T020", "fs.remove_file expects one byte path", call.Span)
+					for _, argument := range call.Arguments {
+						c.expression(argument, Type{})
+					}
+					return Type{Name: "<error>"}
+				}
+				pathType := c.expression(call.Arguments[0], Type{})
+				if pathType.Name == "never" {
+					return Type{Name: "never"}
+				}
+				c.requireCompatible(Type{Name: "[]u8"}, pathType, call.Arguments[0])
+				resultType := "Result<void, i32>"
+				if !c.instantiateGenericEnum(resultType) {
+					c.error("VX-T080", "could not instantiate std.fs remove result type", call.Span)
+					return Type{Name: "<error>"}
+				}
+				c.result.CallTargets[call] = "fs.remove_file"
+				return Type{Name: resultType}
+			}
 			if field.Name == "write_file" {
 				if len(call.Arguments) != 2 {
 					c.error("VX-T020", "fs.write_file expects a byte path and byte contents", call.Span)
@@ -5547,6 +5806,39 @@ func (c *checker) call(call *parser.CallExpr, expected Type) Type {
 			}
 			c.result.CallTargets[call] = "math." + field.Name
 			return leftType
+		}
+
+		if base, ok := field.Object.(*parser.NameExpr); ok && c.textAliases[base.Span.File][base.Name] {
+			if c.ioUsed == nil {
+				c.ioUsed = make(map[string]map[string]bool)
+			}
+			used := c.ioUsed[base.Span.File]
+			if used == nil {
+				used = make(map[string]bool)
+				c.ioUsed[base.Span.File] = used
+			}
+			used[base.Name] = true
+			if field.Name != "byte_length" {
+				c.error("VX-T024", "unsupported std.text operation '"+field.Name+"'", field.Span)
+				for _, argument := range call.Arguments {
+					c.expression(argument, Type{})
+				}
+				return Type{Name: "<error>"}
+			}
+			if len(call.Arguments) != 1 {
+				c.error("VX-T020", "std.text.byte_length expects one str argument", call.Span)
+				for _, argument := range call.Arguments {
+					c.expression(argument, Type{})
+				}
+				return Type{Name: "<error>"}
+			}
+			actual := c.expression(call.Arguments[0], Type{Name: "str"})
+			if actual.Name == "never" {
+				return actual
+			}
+			c.requireCompatible(Type{Name: "str"}, actual, call.Arguments[0])
+			c.result.CallTargets[call] = "text.byte_length"
+			return Type{Name: "u64"}
 		}
 		if base, ok := field.Object.(*parser.NameExpr); ok && c.timeAliases[base.Span.File][base.Name] {
 			if c.ioUsed == nil {
@@ -6559,6 +6851,25 @@ func integerMagnitude(text string) (*big.Int, bool) {
 		}
 	}
 	digits = strings.ReplaceAll(digits, "_", "")
+	if len(digits) > maxConstantIntegerDigits(base) {
+		return nil, false
+	}
 	n, ok := new(big.Int).SetString(digits, base)
 	return n, ok
+}
+
+func maxConstantIntegerDigits(base int) int {
+	// Leave room for the leading digit and rounding at non-power-of-two bases.
+	// This check runs before SetString, so hostile literals cannot force an
+	// arbitrarily large temporary big.Int allocation.
+	switch base {
+	case 2:
+		return maxConstantIntegerBits + 1
+	case 8:
+		return maxConstantIntegerBits/3 + 2
+	case 16:
+		return maxConstantIntegerBits/4 + 1
+	default:
+		return maxConstantIntegerBits/3 + 2
+	}
 }

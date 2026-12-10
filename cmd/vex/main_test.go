@@ -1122,9 +1122,73 @@ func TestRunTestBinaryEnforcesExplicitTimeout(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexec /bin/sleep 5\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	_, err, timedOut := runTestBinary(binary, 50*time.Millisecond)
+	_, err, timedOut, _ := runTestBinary(binary, 50*time.Millisecond)
 	if err == nil || !timedOut {
 		t.Fatalf("runTestBinary error=%v timedOut=%t; want deadline termination", err, timedOut)
+	}
+}
+
+func TestRunTestBinaryTimeoutTerminatesDescendants(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("process-group timeout behavior is Linux-specific")
+	}
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "parent.sh")
+	marker := filepath.Join(dir, "child-finished")
+	script := "#!/bin/sh\n/bin/sh -c 'sleep 0.3; printf finished > \"$1\"' child " + marker + " &\nsleep 5\n"
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, err, timedOut, _ := runTestBinary(binary, 50*time.Millisecond)
+	if err == nil || !timedOut {
+		t.Fatalf("runTestBinary error=%v timedOut=%t; want deadline termination", err, timedOut)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("test descendant survived timeout and wrote marker: stat err=%v", err)
+	}
+}
+
+func TestLimitedOutputBoundsMemoryAndContinuesDraining(t *testing.T) {
+	writer := &limitedOutput{limit: 4}
+	for _, part := range [][]byte{[]byte("ab"), []byte("cdefgh")} {
+		written, err := writer.Write(part)
+		if err != nil || written != len(part) {
+			t.Fatalf("Write(%q) = %d, %v; want full write", part, written, err)
+		}
+	}
+	if string(writer.Bytes()) != "abcd" || !writer.Truncated() {
+		t.Fatalf("limited output = %q truncated=%t; want abcd and true", writer.Bytes(), writer.Truncated())
+	}
+}
+
+func TestRunTestBinaryReportsOutputTruncation(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("test executable process behavior is checked on Linux")
+	}
+	binary := filepath.Join(t.TempDir(), "output.sh")
+	script := "#!/bin/sh\ni=0\nwhile [ $i -lt 30000 ]; do printf '0123456789abcdef0123456789abcdef'\n i=$((i+1))\ndone\n"
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	output, err, timedOut, truncated := runTestBinary(binary, 10*time.Second)
+	if err != nil || timedOut || !truncated || len(output) != maxCapturedTestOutput {
+		t.Fatalf("runTestBinary output=%d err=%v timeout=%t truncated=%t", len(output), err, timedOut, truncated)
+	}
+}
+
+func TestRunTestBinaryCapsCombinedStdoutAndStderr(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("test executable process behavior is checked on Linux")
+	}
+	binary := filepath.Join(t.TempDir(), "streams.sh")
+	script := "#!/bin/sh\nprintf '%1048576s' 'o'\nprintf 'overflow' >&2\n"
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	output, err, timedOut, truncated := runTestBinary(binary, 10*time.Second)
+	if err != nil || timedOut || !truncated || len(output) != maxCapturedTestOutput {
+		t.Fatalf("combined capture output=%d err=%v timeout=%t truncated=%t", len(output), err, timedOut, truncated)
 	}
 }
 

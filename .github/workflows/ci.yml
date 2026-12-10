@@ -35,6 +35,9 @@ jobs:
       - run: go vet ./...
       - run: go build ./cmd/vex
       - run: go run ./cmd/vex check examples/sum.vx
+      - name: Validate Linux runtime test scripts
+        if: runner.os == 'Linux'
+        run: bash -n tests/runtime/expect-panic.sh tests/runtime/smoke-linux.sh
       - name: Linux native runtime conformance
         if: runner.os == 'Linux'
         run: go run ./cmd/vex test

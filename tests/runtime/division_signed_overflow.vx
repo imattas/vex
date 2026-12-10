@@ -1,0 +1,7 @@
+module division_signed_overflow
+
+fn main() -> i32 {
+    let minimum = -128i8
+    let quotient = minimum / -1i8
+    return quotient as i32
+}

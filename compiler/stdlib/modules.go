@@ -19,6 +19,7 @@ const (
 	Crypto
 	OS
 	Filesystem
+	Text
 )
 
 var modules = map[string]Module{
@@ -29,6 +30,7 @@ var modules = map[string]Module{
 	"std/crypto":  {Path: "std/crypto", DefaultAlias: "crypto", Kind: Crypto},
 	"std/os":      {Path: "std/os", DefaultAlias: "os", Kind: OS},
 	"std/fs":      {Path: "std/fs", DefaultAlias: "fs", Kind: Filesystem},
+	"std/text":    {Path: "std/text", DefaultAlias: "text", Kind: Text},
 }
 
 // Lookup returns metadata only for modules implemented by this compiler.

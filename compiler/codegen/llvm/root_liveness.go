@@ -147,7 +147,7 @@ func computeRootLiveness(function mir.Function, hasPointers func(string) bool) r
 
 func referenceInstructionUses(instruction mir.Instruction) []int {
 	switch instruction.Op {
-	case mir.OpStore, mir.OpUnary, mir.OpCast, mir.OpDeref, mir.OpField, mir.OpSliceLen, mir.OpFormatString:
+	case mir.OpStore, mir.OpUnary, mir.OpCast, mir.OpDeref, mir.OpField, mir.OpSliceLen, mir.OpStringLen, mir.OpFormatString:
 		return []int{instruction.Left}
 	case mir.OpBinary, mir.OpIndex, mir.OpIndexStore, mir.OpFieldStore, mir.OpDerefStore:
 		return []int{instruction.Left, instruction.Right}

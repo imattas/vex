@@ -1,0 +1,29 @@
+module integer_range_patterns
+fn classify(value: i32) -> i32 {
+    return match value {
+        -10..0 => 1,
+        0..=10 => 2,
+        _ => 3,
+    }
+}
+fn main() -> i32 {
+    if classify(-11) != 3 {
+        return 1
+    }
+    if classify(-10) != 1 {
+        return 2
+    }
+    if classify(-1) != 1 {
+        return 3
+    }
+    if classify(0) != 2 {
+        return 4
+    }
+    if classify(10) != 2 {
+        return 5
+    }
+    if classify(11) != 3 {
+        return 6
+    }
+    return 0
+}

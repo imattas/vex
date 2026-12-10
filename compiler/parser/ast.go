@@ -279,6 +279,16 @@ type MatchArm struct {
 	Span    source.Span
 }
 
+// RangePattern is an inclusive or exclusive constant range used only in match arms.
+type RangePattern struct {
+	Start, End Expr
+	Inclusive  bool
+	Span       source.Span
+}
+
+func (*RangePattern) exprNode()                 {}
+func (n *RangePattern) SourceSpan() source.Span { return n.Span }
+
 type MatchStmt struct {
 	Value Expr
 	Arms  []MatchArm

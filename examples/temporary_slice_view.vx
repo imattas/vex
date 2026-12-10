@@ -1,0 +1,13 @@
+module temporary_slice_view
+import "std/io"
+
+fn first_after_allocation(values: []i32) -> i32 {
+    let allocated = f"allocation {42}"
+    return values[0]
+}
+
+fn main() -> i32 {
+    let first = first_after_allocation([41i32, 42i32][..])
+    io.println(first)
+    return 0
+}

@@ -1,0 +1,7 @@
+module remainder_signed_overflow
+
+fn main() -> i32 {
+    let minimum = -128i8
+    let remainder = minimum % -1i8
+    return remainder as i32
+}

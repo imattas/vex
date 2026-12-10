@@ -219,12 +219,15 @@ run_silent_panic() {
 
 run_case float_casts float_casts.vx $'42\n255\n42'
 run_case float_arithmetic float_arithmetic.vx ""
+run_case float_comparisons float_comparisons.vx $'NaN unequal\nordered comparisons false'
+run_case float_comparisons_release float_comparisons.vx $'NaN unequal\nordered comparisons false' 0 release
 run_case integer_casts integer_casts.vx "42"
 run_case byte_alias byte_alias.vx $'255\n0'
 run_case constant constant.vx $'42\n43\nconstant'
 run_case loop loop.vx "5"
 run_case range_loop range_loop.vx $'lower\nupper\n0\n8\n8\n127\n-3\n3'
-run_case range_loop range_loop.vx $'lower\nupper\n0\n8\n8\n127\n-3\n3'
+run_case integer_range_patterns integer_range_patterns.vx $'3\n1\n1\n2\n2\n3'
+run_case integer_range_patterns_release integer_range_patterns.vx $'3\n1\n1\n2\n2\n3' 0 release
 run_case evaluation_order evaluation_order.vx $'argument 1\nargument 2\n42\nleft operand\nright operand\n42\nand skipped\nor skipped'
 run_case evaluation_order_gc_stress evaluation_order.vx $'argument 1\nargument 2\n42\nleft operand\nright operand\n42\nand skipped\nor skipped' 1
 run_case for_in for_in.vx $'5\nonce\n11\n1\n2\n3\n4\n4'
@@ -235,6 +238,8 @@ run_case struct_equality struct_equality/main.vx $'equal\ndifferent\ndifferent\n
 run_case enums enums.vx $'2\n3'
 run_case math math.vx $'-128\noverflow\n42\n127\n127\n-128\n-112\n127\n255\noverflow\noverflow\n12\n4\n0\n255'
 run_case math_release math.vx $'-128\noverflow\n42\n127\n127\n-128\n-112\n127\n255\noverflow\noverflow\n12\n4\n0\n255' 0 release
+run_case math_wide math_wide.vx $'signed overflow checked\nwide arithmetic saturated'
+run_case math_wide_release math_wide.vx $'signed overflow checked\nwide arithmetic saturated' 0 release
 run_case println_primitives println_primitives.vx $'text\n42\ntrue\nfalse\né\n🙂\n1.25\n-2.5'
 run_case println_primitives_gc_stress println_primitives.vx $'text\n42\ntrue\nfalse\né\n🙂\n1.25\n-2.5' 1
 run_case_stderr io_write_all_stderr io_write_all_stderr.vx $'error stream'
@@ -364,6 +369,25 @@ printf 'symlink target before write' > "$fs_write_symlink_target"
 ln -s "$fs_write_symlink_target" "$fs_write_symlink"
 run_case_with_args fs_write_file_symlink fs_write_file.vx 'write ok' 0 "x$fs_write_symlink"
 cmp "$fs_write_expected" "$fs_write_symlink_target"
+
+fs_remove_file="$tmp/fs_remove_file.bin"
+fs_remove_symlink_target="$tmp/fs_remove_symlink_target.bin"
+fs_remove_symlink="$tmp/fs_remove_symlink.bin"
+printf 'remove target remains' > "$fs_remove_symlink_target"
+printf 'remove me' > "$fs_remove_file"
+run_case_with_args fs_remove_file_success fs_remove_file.vx 'removed' 0 "x$fs_remove_file"
+[[ ! -e "$fs_remove_file" ]]
+printf 'remove me' > "$fs_remove_file"
+run_case_with_args fs_remove_file_gc_stress fs_remove_file.vx 'removed' 1 "x$fs_remove_file"
+[[ ! -e "$fs_remove_file" ]]
+ln -s "$fs_remove_symlink_target" "$fs_remove_symlink"
+run_case_with_args fs_remove_file_symlink fs_remove_file.vx 'removed' 0 "x$fs_remove_symlink"
+[[ ! -e "$fs_remove_symlink" ]]
+[[ -f "$fs_remove_symlink_target" ]]
+[[ "$(cat "$fs_remove_symlink_target")" == 'remove target remains' ]]
+mkdir "$tmp/fs_remove_directory"
+run_case_with_args fs_remove_file_directory fs_remove_file.vx '21' 0 "x$tmp/fs_remove_directory"
+run_case_with_args fs_remove_file_missing fs_remove_file.vx '2' 0 "x$tmp/fs_remove_missing"
 
 run_panic i32_overflow_debug i32_overflow.vx debug
 run_panic i32_overflow_release i32_overflow.vx release

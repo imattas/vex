@@ -1,0 +1,5 @@
+module fs_remove_file_wrong_type
+import "std/fs"
+fn main() {
+    let result = fs.remove_file("file.txt")
+}

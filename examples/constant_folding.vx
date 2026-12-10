@@ -1,0 +1,6 @@
+module constant_folding
+const Base: i32 = 40
+const Answer: i32 = Base + 2
+fn main() -> i32 {
+    return Answer
+}

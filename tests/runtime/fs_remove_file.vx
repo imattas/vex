@@ -1,0 +1,21 @@
+module fs_remove_file
+import "std/fs" as filesystem
+import "std/io" as io
+import "std/os" as process
+fn main() {
+    match process.argument(1u64) {
+        Some(raw_path) => {
+            match filesystem.remove_file(raw_path[1..]) {
+                Ok => {
+                    io.println("removed")
+                }
+                Err(code) => {
+                    io.println(code)
+                }
+            }
+        }
+        None => {
+            io.println("missing path")
+        }
+    }
+}

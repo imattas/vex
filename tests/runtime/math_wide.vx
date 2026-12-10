@@ -1,0 +1,36 @@
+module math_wide
+import "std/io"
+import "std/math"
+fn main() -> i32 {
+    let signed_max: i128 = 170141183460469231731687303715884105727
+    let signed_min: i128 = -170141183460469231731687303715884105728
+    let unsigned_max: u128 = 340282366920938463463374607431768211455
+    if math.wrapping_add(signed_max, 1i128) != signed_min {
+        return 1
+    }
+    match math.checked_add(signed_max, 1i128) {
+        Some(_) => {
+            return 2
+        },
+        None => {
+            io.println("signed overflow checked")
+        },
+    }
+    if math.saturating_add(signed_max, 1i128) != signed_max {
+        return 3
+    }
+    if math.saturating_sub(signed_min, 1i128) != signed_min {
+        return 4
+    }
+    if math.wrapping_add(unsigned_max, 1u128) != 0u128 {
+        return 5
+    }
+    if math.saturating_add(unsigned_max, 1u128) != unsigned_max {
+        return 6
+    }
+    if math.saturating_sub(0u128, 1u128) != 0u128 {
+        return 7
+    }
+    io.println("wide arithmetic saturated")
+    return 0
+}

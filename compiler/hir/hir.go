@@ -216,6 +216,16 @@ type SliceExpr struct {
 	Span   source.Span
 }
 
+type StringLenExpr struct {
+	Type  string
+	Value Expr
+	Span  source.Span
+}
+
+func (*StringLenExpr) hirExpr()                  {}
+func (e *StringLenExpr) ExprType() string        { return e.Type }
+func (e *StringLenExpr) SourceSpan() source.Span { return e.Span }
+
 func (*SliceExpr) hirExpr()                  {}
 func (e *SliceExpr) ExprType() string        { return e.Type }
 func (e *SliceExpr) SourceSpan() source.Span { return e.Span }
@@ -272,18 +282,22 @@ const (
 	MatchCatchAll
 	MatchStruct
 	MatchTuple
+	MatchRange
 )
 
 type MatchPattern struct {
-	Kind      MatchPatternKind
-	Literal   Expr
-	Tag       int
-	Binding   string
-	Payload   []BindingPattern
-	Type      string
-	Fields    []MatchStructField
-	Refutable bool
-	Span      source.Span
+	Kind       MatchPatternKind
+	Literal    Expr
+	RangeStart Expr
+	RangeEnd   Expr
+	Inclusive  bool
+	Tag        int
+	Binding    string
+	Payload    []BindingPattern
+	Type       string
+	Fields     []MatchStructField
+	Refutable  bool
+	Span       source.Span
 }
 
 type MatchStructField struct {

@@ -187,10 +187,11 @@ const (
 	OpClosureMake
 	OpCaptureLoad
 	OpCheckedCast
+	OpStringLen
 )
 
 func (op Op) MarshalJSON() ([]byte, error) {
-	names := [...]string{"const", "parameter", "load", "store", "unary", "binary", "call", "cast", "array", "index", "index_store", "struct", "field", "field_store", "ref_field_store", "address", "field_address", "deref", "deref_store", "keep_alive", "slice", "allocate", "poll", "enum_const", "enum_tag", "enum_construct", "enum_payload", "slice_range", "slice_store", "slice_len", "tuple", "function_ref", "zero", "defer_push", "defer_run", "string_const", "format_string", "string_concat", "math", "closure_make", "capture_load", "checked_cast"}
+	names := [...]string{"const", "parameter", "load", "store", "unary", "binary", "call", "cast", "array", "index", "index_store", "struct", "field", "field_store", "ref_field_store", "address", "field_address", "deref", "deref_store", "keep_alive", "slice", "allocate", "poll", "enum_const", "enum_tag", "enum_construct", "enum_payload", "slice_range", "slice_store", "slice_len", "tuple", "function_ref", "zero", "defer_push", "defer_run", "string_const", "format_string", "string_concat", "math", "closure_make", "capture_load", "checked_cast", "string_len"}
 	if int(op) >= len(names) {
 		return []byte(strconv.Quote("unknown")), nil
 	}
